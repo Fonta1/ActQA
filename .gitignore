@@ -1,0 +1,14 @@
+# Virtual environment
+.venv/
+
+# Caches
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Build output
+dist/
+build/
+
+# Local secrets, if we ever use an API key
+.env
