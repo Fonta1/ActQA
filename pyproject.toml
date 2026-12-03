@@ -7,7 +7,9 @@ authors = [
     { name = "Michele Fontanesi", email = "73950436+Fonta1@users.noreply.github.com" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+]
 
 [project.scripts]
 actqa = "actqa:main"

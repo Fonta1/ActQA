@@ -12,3 +12,6 @@ build/
 
 # Local secrets, if we ever use an API key
 .env
+
+#Local data
+data/
