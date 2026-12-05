@@ -14,20 +14,20 @@ def article_chunk():
 
 
 @pytest.fixture
-def single_paragraph_article_with_table() -> str:
-    """Article 7: text directly in the article (table included),
+def article16() -> str:
+    """Article 16: text directly in the article (table included),
     no numbered paragraphs."""
     return (FIXTURES / "article_16.html").read_text(encoding="utf-8")
 
 
 @pytest.fixture
-def single_paragraph_article() -> str:
+def article4() -> str:
     """Article 4: text directly in the article, no numbered paragraphs."""
     return (FIXTURES / "article_4.html").read_text(encoding="utf-8")
 
 
 @pytest.fixture
-def multi_paragraph_article() -> str:
+def article7() -> str:
     """Article 7: three numbered paragraphs,
     with lettered points and nested sub-points."""
     return (FIXTURES / "article_7.html").read_text(encoding="utf-8")
