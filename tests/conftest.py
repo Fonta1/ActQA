@@ -14,6 +14,12 @@ def article_chunk():
 
 
 @pytest.fixture
+def recital() -> str:
+    """A recital in HTML"""
+    return (FIXTURES / "recital_1.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
 def article16() -> str:
     """Article 16: text directly in the article (table included),
     no numbered paragraphs."""
@@ -31,3 +37,16 @@ def article7() -> str:
     """Article 7: three numbered paragraphs,
     with lettered points and nested sub-points."""
     return (FIXTURES / "article_7.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def annex6() -> str:
+    """Annex VI: Numbered points as divs, no sections."""
+    return (FIXTURES / "annex_VI.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def annex11() -> str:
+    """AnnexXI: Two sections;
+    points in 2- and 3-column tables, with nested points."""
+    return (FIXTURES / "annex_XI.html").read_text(encoding="utf-8")
