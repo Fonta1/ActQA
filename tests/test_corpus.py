@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from actqa.corpus import Chunk, parse_articles
+from actqa.corpus import Chunk, parse_annexes, parse_articles, parse_recitals
 
 
 @pytest.mark.parametrize(
@@ -29,6 +29,73 @@ def test_id_creation(kind, paragraph, number, expected_id):
 def test_frozen_chunk_raises_error(article_chunk):
     with pytest.raises(FrozenInstanceError):
         article_chunk.title = "New sample title"
+
+
+def test_annex_without_sections_gives_one_chunk(annex6):
+    expected_text = "1. The conformity assessment procedure based on internal control"
+
+    expected_title = "Conformity assessment procedure based on internal control"
+
+    chunks = parse_annexes(annex6)
+
+    assert len(chunks) == 1
+    assert chunks[0].title == expected_title
+    assert chunks[0].id == "anxVI"
+    assert chunks[0].paragraph is None
+    assert chunks[0].text.startswith(expected_text)
+
+
+def test_annex_with_sections_keeps_section_headings(annex11):
+    expected_text = (
+        "Section 1 Information to be provided by"
+        " all providers of general-purpose AI models"
+    )
+
+    expected_title = (
+        "Technical documentation referred to"
+        " in Article 53(1), point (a) — technical"
+        " documentation for providers of"
+        " general-purpose AI models"
+    )
+
+    chunks = parse_annexes(annex11)
+
+    assert len(chunks) == 1
+    assert chunks[0].title == expected_title
+    assert chunks[0].id == "anxXI"
+    assert chunks[0].paragraph is None
+    assert chunks[0].text.startswith(expected_text)
+    assert "red teaming" in chunks[0].text
+    assert "Section 2 Additional information" in chunks[0].text
+
+
+def test_recital_gives_one_chunk_with_full_text(recital):
+    expected_text = (
+        "(1) The purpose of this Regulation is to improve the functioning of"
+        " the internal market by laying down a uniform legal framework"
+        " in particular for the development, the placing on the market,"
+        " the putting into service and the use of artificial intelligence systems"
+        " (AI systems) in the Union, in accordance with Union values, to promote"
+        " the uptake of human centric and trustworthy artificial intelligence (AI)"
+        " while ensuring a high level of protection of health, safety, fundamental"
+        " rights as enshrined in the Charter of"
+        " Fundamental Rights of the European Union"
+        " (the ‘Charter’), including democracy, the rule of law and environmental"
+        " protection, to protect against the harmful effects of AI systems"
+        " in the Union, and to support innovation. This Regulation ensures"
+        " the free movement, cross-border, of AI-based goods and services,"
+        " thus preventing Member States from imposing restrictions on the development,"
+        " marketing and use of AI systems, unless explicitly authorised"
+        " by this Regulation."
+    )
+
+    chunks = parse_recitals(recital)
+
+    assert len(chunks) == 1
+    assert chunks[0].title is None
+    assert chunks[0].id == "rct1"
+    assert chunks[0].paragraph is None
+    assert chunks[0].text == expected_text
 
 
 def test_plain_article_gives_one_chunk_with_full_text(article4):
