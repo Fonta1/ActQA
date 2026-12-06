@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from actqa.corpus import Chunk, parse_annexes, parse_articles, parse_recitals
+from actqa.corpus import Chunk, parse_act, parse_annexes, parse_articles, parse_recitals
 
 
 @pytest.mark.parametrize(
@@ -171,3 +171,11 @@ def test_article_text_excludes_heading_and_title(article4):
     assert chunk.text.startswith(
         "Providers and deployers of AI systems shall take measures"
     )
+
+
+def test_parse_act_returns_all_kinds_in_document_order(recital, article4, annex6):
+    html = recital + article4 + annex6
+
+    chunks = parse_act(html)
+
+    assert [chunk.id for chunk in chunks] == ["rct1", "art4", "anxVI"]
