@@ -1,6 +1,6 @@
-from pathlib import Path
 import dataclasses
 import json
+from pathlib import Path
 
 from actqa.corpus import Chunk
 
@@ -10,14 +10,17 @@ def load_chunks(path: Path) -> list[Chunk]:
     chunks: list[Chunk] = []
     with path.open("r", encoding="utf-8") as f:
         for line_number, line in enumerate(f, start=1):
-            if not line.strip(): 
+            if not line.strip():
                 continue
 
             record = json.loads(line)
             stored_id = record.pop("id")
             chunk = Chunk(**record)
             if chunk.id != stored_id:
-                raise ValueError(f"Line {line_number}: stored id {stored_id!r} does not match computed id {chunk.id!r}")
+                raise ValueError(
+                    f"Line {line_number}: stored id {stored_id!r} does not"
+                    " match computed id {chunk.id!r}"
+                )
             chunks.append(chunk)
 
     return chunks
