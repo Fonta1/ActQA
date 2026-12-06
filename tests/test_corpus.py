@@ -6,21 +6,23 @@ from actqa.corpus import Chunk, parse_act, parse_annexes, parse_articles, parse_
 
 
 @pytest.mark.parametrize(
-    ("kind", "paragraph", "number", "expected_id"),
+    ("kind", "paragraph", "number", "point", "expected_id"),
     [
-        ("recital", None, "2", "rct2"),
-        ("article", 1, "7", "art7.par1"),
-        ("annex", None, "VII", "anxVII"),
+        ("recital", None, "2", None, "rct2"),
+        ("article", 1, "7", None, "art7.par1"),
+        ("annex", None, "VII", None, "anxVII"),
+        ("article", None, "3", 4, "art3.pt4"),
     ],
-    ids=["recital", "article", "annex"],
+    ids=["recital", "article", "annex", "definition"],
 )
-def test_id_creation(kind, paragraph, number, expected_id):
+def test_id_creation(kind, paragraph, number, point, expected_id):
     chunk = Chunk(
         kind=kind,
         text="Sample text",
         number=number,
         paragraph=paragraph,
         title="Sample title",
+        point=point,
     )
 
     assert chunk.id == expected_id
@@ -179,3 +181,42 @@ def test_parse_act_returns_all_kinds_in_document_order(recital, article4, annex6
     chunks = parse_act(html)
 
     assert [chunk.id for chunk in chunks] == ["rct1", "art4", "anxVI"]
+
+
+def test_parse_articles_returns_a_chunk_for_each_definition(article3):
+    expected_ids = ["art3.pt1", "art3.pt2", "art3.pt3", "art3.pt45"]
+
+    chunks = parse_articles(article3)
+
+    assert len(chunks) == 4
+
+    assert [chunk.id for chunk in chunks] == expected_ids
+    assert all(
+        chunk.title == "Definitions" and chunk.paragraph is None for chunk in chunks
+    )
+
+
+def test_definitions_starts_with_introduction(article3):
+    expected_starting_text = (
+        "For the purposes of this Regulation, the following definitions apply:"
+    )
+    extended_def1_starting_text = (
+        expected_starting_text + " (1) ‘AI system’ means a machine-based system"
+    )
+
+    chunks = parse_articles(article3)
+
+    assert chunks[0].text.startswith(extended_def1_starting_text)
+
+    for chunk in chunks:
+        assert chunk.text.startswith(expected_starting_text)
+
+
+def test_definitions_contain_subtables_text(article3):
+    contained_text_def45 = "(b) any other body or entity entrusted by Member State law"
+
+    chunks = parse_articles(article3)
+
+    definition_45 = next(c for c in chunks if c.id == "art3.pt45")
+
+    assert contained_text_def45 in definition_45.text
