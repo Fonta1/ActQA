@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from actqa!")
+"""ActQA: question answering over the EU AI Act."""
