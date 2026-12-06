@@ -50,3 +50,9 @@ def annex11() -> str:
     """AnnexXI: Two sections;
     points in 2- and 3-column tables, with nested points."""
     return (FIXTURES / "annex_XI.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def article3() -> str:
+    """Article3: numbered list of definitions"""
+    return (FIXTURES / "article_3.html").read_text(encoding="utf-8")

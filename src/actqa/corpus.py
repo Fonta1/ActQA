@@ -2,12 +2,13 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 Kind = Literal["recital", "article", "annex"]
 _PREFIX: dict[Kind, str] = {"recital": "rct", "article": "art", "annex": "anx"}
 _HEADING_CLASSES = {"oj-ti-art", "eli-title"}
 _ANNEX_HEADING_CLASS = "oj-doc-ti"
+_DEFINITIONS_ARTICLE = "3"
 
 
 @dataclass(frozen=True)
@@ -17,14 +18,49 @@ class Chunk:
     number: str
     paragraph: int | None = None
     title: str | None = None
+    point: int | None = None
 
     @property
     def id(self) -> str:
-        """Return a unique identifier for the chunk."""
-        if self.paragraph is None:
-            return f"{_PREFIX[self.kind]}{self.number}"
-        else:
-            return f"{_PREFIX[self.kind]}{self.number}.par{self.paragraph}"
+        """Stable structural identifier,
+        e.g. 'rct12', 'art7.par2', 'art3.pt4', 'anxVI'."""
+        chunk_id = f"{_PREFIX[self.kind]}{self.number}"
+        if self.paragraph is not None:
+            chunk_id += f".par{self.paragraph}"
+        if self.point is not None:
+            chunk_id += f".pt{self.point}"
+        return chunk_id
+
+
+def _parse_definitions(article: Tag, number: str, title: str | None) -> list[Chunk]:
+    """Parse the definitions article and return a list of chunks."""
+    chunks: list[Chunk] = []
+
+    intro_p = article.find("p", class_="oj-normal", recursive=False)
+    intro_sentence = _clean(intro_p.get_text(" "))
+
+    tables = article.find_all("table", recursive=False)
+
+    previous = 0
+    for table in tables:
+        label = _clean(table.find("td").get_text(" "))
+        match = re.fullmatch(r"\((\d+)\)", label)
+        if match is None:
+            raise ValueError(f"Unexpected definition label: {label!r}")
+        point = int(match.group(1))
+        if point <= previous:
+            raise ValueError(
+                f"Definition {point} follows {previous}: labels out of order"
+            )
+        previous = point
+
+        definition = _clean(table.get_text(" "))
+        text = f"{intro_sentence} {definition}"
+        chunks.append(
+            Chunk(kind="article", text=text, number=number, title=title, point=point)
+        )
+
+    return chunks
 
 
 def parse_articles(html: str) -> list[Chunk]:
@@ -36,6 +72,10 @@ def parse_articles(html: str) -> list[Chunk]:
     for article in articles:
         number = article["id"].removeprefix("art_")
         title = _clean(article.find("p", class_="oj-sti-art").get_text(" "))
+
+        if number == _DEFINITIONS_ARTICLE:
+            chunks.extend(_parse_definitions(article, number, title))
+            continue
 
         paragraphs = article.find_all(
             "div", id=re.compile(r"^\d{3}\.\d{3}$"), recursive=False
