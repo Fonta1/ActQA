@@ -115,5 +115,12 @@ def parse_annexes(html: str) -> list[Chunk]:
     return chunks
 
 
+def parse_act(html: str) -> list[Chunk]:
+    recitals = parse_recitals(html)
+    articles = parse_articles(html)
+    annexes = parse_annexes(html)
+    return recitals + articles + annexes
+
+
 def _clean(text: str) -> str:
     return " ".join(text.split())
