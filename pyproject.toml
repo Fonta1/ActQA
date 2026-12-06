@@ -11,6 +11,7 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "httpx>=0.29.0",
 ]
+license = "MIT"
 
 [project.scripts]
 actqa = "actqa.cli:main"
