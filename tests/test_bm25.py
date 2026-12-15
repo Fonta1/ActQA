@@ -6,15 +6,6 @@ from actqa.bm25 import BM25, tokenize
 from actqa.corpus import Chunk
 
 
-@pytest.fixture
-def fake_corpus() -> list[Chunk]:
-    """Three tiny chunks whose BM25 statistics are easy to compute by hand."""
-    c1 = Chunk(kind="article", text="the deployer", number="3")
-    c2 = Chunk(kind="article", text="the provider", number="4")
-    c3 = Chunk(kind="article", text="the the deployer", number="5")
-    return [c1, c2, c3]
-
-
 VALID_CHUNKS = [Chunk(kind="article", text="the deployer", number="1")]
 EMPTY_TEXT_CHUNKS = [
     Chunk(kind="article", text="?!", number="1"),
