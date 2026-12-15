@@ -1,12 +1,10 @@
 from collections.abc import Sequence
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
-
-from actqa.corpus import Chunk
 from sentence_transformers import SentenceTransformer
 
-from typing import TYPE_CHECKING
+from actqa.corpus import Chunk
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
@@ -26,6 +24,7 @@ class Encoder(Protocol):
     def encode_documents(self, texts: list[str]) -> np.ndarray:
         """Return one embedding per document, as an array of shape (len(texts), d)."""
         ...
+
 
 class SentenceTransformerEncoder:
     """Encoder backed by a sentence-transformers model.
@@ -67,6 +66,7 @@ class SentenceTransformerEncoder:
     def encode_documents(self, texts: list[str]) -> np.ndarray:
         """Return one embedding per document, as an array of shape (len(texts), d)."""
         return self.model.encode_document(texts, prompt=self.document_prompt)
+
 
 class DenseRetriever:
     """Dense retrieval by cosine similarity between embeddings.

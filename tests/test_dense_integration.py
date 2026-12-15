@@ -6,6 +6,7 @@ from actqa.dense import DenseRetriever, SentenceTransformerEncoder
 BGE_SMALL = "BAAI/bge-small-en-v1.5"
 BGE_QUERY_PROMPT = "Represent this sentence for searching relevant passages: "
 
+
 @pytest.fixture(scope="session")
 def bge_encoder():
     return SentenceTransformerEncoder(BGE_SMALL, query_prompt=BGE_QUERY_PROMPT)
@@ -20,8 +21,14 @@ def test_sentence_transformer_encoder_shapes(bge_encoder):
 @pytest.mark.slow
 def test_sentence_transformer_encoder_ranks_relevant_text_first(bge_encoder):
     chunks = [
-        Chunk(kind="article", text="The weather in Brussels was rainy today.", number="1"),
-        Chunk(kind="article", text="Deployers of high-risk AI systems shall monitor their operation.", number="2"),
+        Chunk(
+            kind="article", text="The weather in Brussels was rainy today.", number="1"
+        ),
+        Chunk(
+            kind="article",
+            text="Deployers of high-risk AI systems shall monitor their operation.",
+            number="2",
+        ),
     ]
     retriever = DenseRetriever(chunks, bge_encoder)
 

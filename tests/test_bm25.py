@@ -5,7 +5,6 @@ import pytest
 from actqa.bm25 import BM25, tokenize
 from actqa.corpus import Chunk
 
-
 VALID_CHUNKS = [Chunk(kind="article", text="the deployer", number="1")]
 EMPTY_TEXT_CHUNKS = [
     Chunk(kind="article", text="?!", number="1"),
