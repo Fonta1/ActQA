@@ -4,6 +4,12 @@ from typing import Protocol
 import numpy as np
 
 from actqa.corpus import Chunk
+from sentence_transformers import SentenceTransformer
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
 
 class Encoder(Protocol):
@@ -21,6 +27,46 @@ class Encoder(Protocol):
         """Return one embedding per document, as an array of shape (len(texts), d)."""
         ...
 
+class SentenceTransformerEncoder:
+    """Encoder backed by a sentence-transformers model.
+
+    Queries and documents are encoded with the model's "query" and
+    "document" prompts. A prompt passed to the constructor replaces the one
+    in the model's configuration, which is needed for models that document a
+    prompt but do not configure it (for example, bge-small-en-v1.5).
+    """
+
+    def __init__(
+        self,
+        model_name: str,
+        query_prompt: str | None = None,
+        document_prompt: str | None = None,
+        device: str | None = None,
+    ) -> None:
+        """Load the model.
+
+        Args:
+            model_name: A Hugging Face model ID or a local path.
+            query_prompt: Text prepended to every query. ``None`` uses the
+                model's configured query prompt, which may be empty.
+            document_prompt: Text prepended to every document. ``None`` uses
+                the model's configured document prompt, which may be empty.
+            device: For example ``"cpu"`` or ``"cuda"``. ``None`` lets
+                sentence-transformers choose.
+        """
+        from sentence_transformers import SentenceTransformer
+
+        self.model: SentenceTransformer = SentenceTransformer(model_name, device=device)
+        self.query_prompt = query_prompt
+        self.document_prompt = document_prompt
+
+    def encode_queries(self, texts: list[str]) -> np.ndarray:
+        """Return one embedding per query, as an array of shape (len(texts), d)."""
+        return self.model.encode_query(texts, prompt=self.query_prompt)
+
+    def encode_documents(self, texts: list[str]) -> np.ndarray:
+        """Return one embedding per document, as an array of shape (len(texts), d)."""
+        return self.model.encode_document(texts, prompt=self.document_prompt)
 
 class DenseRetriever:
     """Dense retrieval by cosine similarity between embeddings.
