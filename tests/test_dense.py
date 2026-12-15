@@ -42,15 +42,14 @@ class FakeEncoder:
 
 
 def test_dense_search_returns_hand_computed_cosines(fake_corpus):
-    fake_encoder = FakeEncoder()
+    retriever = DenseRetriever(chunks=fake_corpus, encoder=FakeEncoder())
 
-    retriever = DenseRetriever(chunks=fake_corpus, encoder=fake_encoder)
     results = retriever.search("the deployer", k=10)
 
     assert [chunk_id for chunk_id, _ in results] == ["art3", "art5", "art4"]
     assert [score for _, score in results] == pytest.approx(
-        [1.0, 3 / math.sqrt(10), 0.5], abs=1e-3
-    )  # hand computation
+        [1.0, 3 / math.sqrt(10), 0.5]
+    )
 
 
 def test_dense_encodes_documents_once_and_query_as_list(fake_corpus):
@@ -65,18 +64,15 @@ def test_dense_encodes_documents_once_and_query_as_list(fake_corpus):
     ]
 
 
-CORPUS_WITH_UNKNOWN_CHUNK = [
-    Chunk(kind="article", text="the deployer", number="3"),
-    Chunk(kind="article", text="operator shall", number="4"),
-    Chunk(kind="article", text="the the deployer", number="5"),
-]
-
-
 @pytest.mark.filterwarnings("error")
 def test_dense_zero_vector_chunk_scores_zero_without_warning():
-    fake_encoder = FakeEncoder()
+    chunks = [
+        Chunk(kind="article", text="the deployer", number="3"),
+        Chunk(kind="article", text="operator shall", number="4"),
+        Chunk(kind="article", text="the the deployer", number="5"),
+    ]
 
-    retriever = DenseRetriever(chunks=CORPUS_WITH_UNKNOWN_CHUNK, encoder=fake_encoder)
+    retriever = DenseRetriever(chunks=chunks, encoder=FakeEncoder())
     results = retriever.search("the deployer")
 
     assert np.all(retriever.norm_chunks_embeddings[1] == 0)
