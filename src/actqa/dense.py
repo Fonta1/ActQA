@@ -1,16 +1,36 @@
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 from actqa.corpus import Chunk
 from actqa.source import sha256_hex
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
+
+
+@dataclass(frozen=True)
+class EmbeddingModel:
+    """A known embedding model and the prompts to use with it.
+
+    A prompt of ``None`` keeps the prompt from the model's own configuration.
+    """
+
+    model_id: str
+    query_prompt: str | None = None
+    document_prompt: str | None = None
+
+
+KNOWN_MODELS: dict[str, EmbeddingModel] = {
+    "bge-small": EmbeddingModel(
+        "BAAI/bge-small-en-v1.5",
+        query_prompt="Represent this sentence for searching relevant passages: ",
+    ),
+}
 
 
 class Encoder(Protocol):
