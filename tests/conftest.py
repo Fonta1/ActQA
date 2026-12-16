@@ -56,3 +56,12 @@ def annex11() -> str:
 def article3() -> str:
     """Article3: numbered list of definitions"""
     return (FIXTURES / "article_3.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def fake_corpus() -> list[Chunk]:
+    """Three tiny chunks whose BM25 statistics are easy to compute by hand."""
+    c1 = Chunk(kind="article", text="the deployer", number="3")
+    c2 = Chunk(kind="article", text="the provider", number="4")
+    c3 = Chunk(kind="article", text="the the deployer", number="5")
+    return [c1, c2, c3]

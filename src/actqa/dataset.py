@@ -19,7 +19,7 @@ def load_chunks(path: Path) -> list[Chunk]:
             if chunk.id != stored_id:
                 raise ValueError(
                     f"Line {line_number}: stored id {stored_id!r} does not"
-                    " match computed id {chunk.id!r}"
+                    f" match computed id {chunk.id!r}"
                 )
             chunks.append(chunk)
 
