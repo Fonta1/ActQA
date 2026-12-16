@@ -1,10 +1,13 @@
+import json
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from actqa.corpus import Chunk
+from actqa.source import sha256_hex
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
@@ -26,7 +29,52 @@ class Encoder(Protocol):
         ...
 
 
-class SentenceTransformerEncoder:
+class FingerprintedEncoder(Encoder, Protocol):
+    @property
+    def fingerprint(self) -> str:
+        """Returns a unique fingerprint identifying the encoder."""
+        ...
+
+
+def _cache_key(fingerprint: str, texts: list[str]) -> str:
+    return sha256_hex(json.dumps([fingerprint, texts]).encode("utf-8"))
+
+
+class CachingEncoder(Encoder):
+    def __init__(self, inner: FingerprintedEncoder, cache_dir: Path) -> None:
+        self.inner = inner
+        self.cache_dir = cache_dir
+
+    def encode_queries(self, texts: list[str]) -> np.ndarray:
+        """Return one embedding per query, as an array of shape (len(texts), d)."""
+        return self.inner.encode_queries(texts)
+
+    def _encode_and_store(self, texts: list[str], cache_file: Path) -> np.ndarray:
+        embeddings = self.inner.encode_documents(texts)
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        np.save(cache_file, embeddings)
+        return embeddings
+
+    def encode_documents(self, texts: list[str]) -> np.ndarray:
+        """Return one embedding per document, as an array of shape (len(texts), d).
+        Loads embedding from the cache if they have already been computed.
+        """
+        cache_key = _cache_key(self.inner.fingerprint, texts)
+        cache_file = self.cache_dir / f"{cache_key}.npy"
+
+        if cache_file.exists():
+            try:
+                embeddings = np.load(cache_file)
+            except ValueError, EOFError, OSError:
+                pass
+            else:
+                if embeddings.shape[0] == len(texts):
+                    return embeddings
+
+        return self._encode_and_store(texts, cache_file)
+
+
+class SentenceTransformerEncoder(FingerprintedEncoder):
     """Encoder backed by a sentence-transformers model.
 
     Queries and documents are encoded with the model's "query" and
@@ -55,9 +103,14 @@ class SentenceTransformerEncoder:
         """
         from sentence_transformers import SentenceTransformer
 
+        self.model_name = model_name
         self.model: SentenceTransformer = SentenceTransformer(model_name, device=device)
         self.query_prompt = query_prompt
         self.document_prompt = document_prompt
+
+    @property
+    def fingerprint(self) -> str:
+        return json.dumps([self.model_name, self.document_prompt])
 
     def encode_queries(self, texts: list[str]) -> np.ndarray:
         """Return one embedding per query, as an array of shape (len(texts), d)."""
