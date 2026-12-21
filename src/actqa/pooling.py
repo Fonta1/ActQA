@@ -39,9 +39,6 @@ def build_pools(
         raise ValueError("at least one retriever is required")
     pooled = pooled or {}
 
-    candidates: defaultdict[str, set[str]] = defaultdict(set)
-    known: defaultdict[str, set[str]] = defaultdict(set)
-
     by_pair: defaultdict[str, list[GoldQuestion]] = defaultdict(list)
     for question in questions:
         by_pair[question.pair].append(question)
