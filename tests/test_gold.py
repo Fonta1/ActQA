@@ -1,11 +1,23 @@
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import MakePair
 
-from actqa.gold import Category, GoldQuestion, Source, Wording, check_labels, load_gold
+from actqa.gold import (
+    Category,
+    GoldQuestion,
+    Source,
+    Wording,
+    add_labels,
+    check_labels,
+    load_gold,
+    load_new_labels,
+    save_gold,
+)
 
 GOLD_FILE = Path(__file__).parents[1] / "evaluation" / "gold.jsonl"
 
@@ -19,7 +31,10 @@ def _pair(
     relevant: list[str] | None = None,
     category: str = "single",
 ) -> list[Record]:
-    """A valid lexical/paraphrase pair of records."""
+    """Two lines of gold.jsonl: a valid lexical/paraphrase pair, as raw records.
+
+    Each test changes one field to make the pair invalid in one specific way.
+    """
     relevant = relevant if relevant is not None else ["art3.pt4"]
     common = {
         "pair": pair,
@@ -59,7 +74,7 @@ def write_gold(tmp_path: Path) -> WriteGold:
 # --- valid input ---------------------------------------------------------
 
 
-def test_load_returns_typed_questions(write_gold: WriteGold) -> None:
+def test_load_returns_typedmake_pair(write_gold: WriteGold) -> None:
     questions = load_gold(write_gold(_pair()))
 
     assert questions[0] == GoldQuestion(
@@ -99,7 +114,7 @@ def test_blank_lines_are_skipped_and_line_numbers_stay_real(tmp_path: Path) -> N
         load_gold(path)
 
 
-def test_questions_are_frozen(write_gold: WriteGold) -> None:
+def testmake_pair_are_frozen(write_gold: WriteGold) -> None:
     question = load_gold(write_gold(_pair()))[0]
 
     with pytest.raises(AttributeError):
@@ -244,3 +259,189 @@ def test_real_gold_set_is_valid() -> None:
 
     assert len(questions) == 60
     assert len({q.pair for q in questions}) == 30
+
+
+# --- adding judged labels ------------------------------------------------
+
+
+def test_add_labels_rejects_unknown_pair(make_pair: MakePair) -> None:
+    questions = make_pair("rct01", ("rct1",))
+
+    with pytest.raises(ValueError, match=r"unknown pairs: \['zzz99'\]"):
+        add_labels(questions, {"zzz99": {"art5"}})
+
+
+@pytest.mark.parametrize(
+    ("existing", "new", "expected"),
+    [
+        (("rct1",), {"rct8"}, ("rct1", "rct8")),
+        (("rct1", "rct8"), {"rct8"}, ("rct1", "rct8")),
+        (("rct1",), {"rct1", "rct8"}, ("rct1", "rct8")),
+        (
+            ("rct1", "art1.par1"),
+            {"rct8", "rct176"},
+            ("rct1", "art1.par1", "rct176", "rct8"),
+        ),
+        (("rct1",), set(), ("rct1",)),
+    ],
+    ids=["new", "already-present", "mixed", "sorted-after-existing", "empty"],
+)
+def test_add_labels_updates_only_the_pair(
+    make_pair: MakePair,
+    existing: tuple[str, ...],
+    new: set[str],
+    expected: tuple[str, ...],
+) -> None:
+    other = make_pair("anx01", ("anxIII",))
+    questions = make_pair("rct01", existing) + other
+
+    updated = add_labels(questions, {"rct01": new})
+
+    assert updated == make_pair("rct01", expected) + other
+
+
+def test_add_labels_twice_changes_nothing(make_pair: MakePair) -> None:
+    questions = make_pair("rct01", ("rct1",))
+    labels = {"rct01": {"rct8", "rct176"}}
+
+    once = add_labels(questions, labels)
+
+    assert add_labels(once, labels) == once
+
+
+# --- saving --------------------------------------------------------------
+
+
+def test_save_then_load_round_trips(make_pair: MakePair, tmp_path: Path) -> None:
+    questions = make_pair("rct01", ("rct1",)) + make_pair("anx01", ("anxIII",))
+    path = tmp_path / "gold.jsonl"
+
+    save_gold(questions, path)
+
+    assert load_gold(path) == questions
+    assert not (tmp_path / "gold.jsonl.tmp").exists()
+
+
+def test_save_overwrites_existing_file(make_pair: MakePair, tmp_path: Path) -> None:
+    path = tmp_path / "gold.jsonl"
+    save_gold(make_pair("rct01", ("rct1",)), path)
+    new = make_pair("rct01", ("rct1", "rct8"))
+
+    save_gold(new, path)
+
+    assert load_gold(path) == new
+
+
+@pytest.mark.parametrize(
+    "break_questions",
+    [
+        lambda qs: qs[:1],
+        lambda qs: [replace(qs[0], relevant=()), qs[1]],
+    ],
+    ids=["missing-partner", "empty-relevant"],
+)
+def test_invalid_save_leaves_existing_file_untouched(
+    make_pair: MakePair,
+    tmp_path: Path,
+    break_questions: Callable[[list[GoldQuestion]], list[GoldQuestion]],
+) -> None:
+    path = tmp_path / "gold.jsonl"
+    questions = make_pair("rct01", ("rct1",))
+    save_gold(questions, path)
+    before = path.read_text(encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        save_gold(break_questions(questions), path)
+
+    assert path.read_text(encoding="utf-8") == before
+    assert not (tmp_path / "gold.jsonl.tmp").exists()
+
+
+# --- loading judged labels -----------------------------------------------
+
+
+def _judgement(pair: str, chunk: str, relevant: bool | None) -> Record:
+    """A valid line of the judgements file."""
+    return {
+        "pair": pair,
+        "questions": [f"{pair} lex", f"{pair} user"],
+        "labelled": ["rct1"],
+        "chunk": chunk,
+        "text": f"Text of {chunk}.",
+        "relevant": relevant,
+    }
+
+
+def _write_lines(path: Path, lines: list[str]) -> Path:
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_load_new_labels_keeps_only_fully_judged_pairs(tmp_path: Path) -> None:
+    records = [
+        _judgement("rct01", "rct8", True),
+        _judgement("rct01", "rct6", False),
+        _judgement("rct01", "rct176", True),
+        _judgement("rct04", "rct157", False),
+        _judgement("rct05", "art4", True),
+        _judgement("rct05", "art5", None),
+    ]
+    path = _write_lines(tmp_path / "j.jsonl", [json.dumps(r) for r in records])
+
+    assert load_new_labels(path) == {"rct01": {"rct8", "rct176"}, "rct04": set()}
+
+
+def test_load_new_labels_missing_file(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        load_new_labels(tmp_path / "missing.jsonl")
+
+
+_REMOVE = object()  # marker: pass key=_REMOVE to _with to delete that key
+
+
+def _with(**changes: Any) -> str:
+    """A valid judgement line as JSON, with the given fields changed or removed."""
+    record = _judgement("rct01", "rct8", True)
+    for key, value in changes.items():
+        if value is _REMOVE:
+            del record[key]
+        else:
+            record[key] = value
+    return json.dumps(record)
+
+
+_VALID = json.dumps(_judgement("rct01", "rct6", False))
+
+
+@pytest.mark.parametrize(
+    ("lines", "match"),
+    [
+        (["[1, 2]"], r":1: expected a JSON object, got list"),
+        (["{oops"], r":1: "),
+        ([_with(chunk=_REMOVE)], r":1: missing keys \['chunk'\]"),
+        ([_with(note="close")], r":1: missing keys \[\], unexpected keys \['note'\]"),
+        ([_with(relevant="yes")], r":1: relevant must be .* got yes"),
+        ([_with(relevant=1)], r":1: relevant must be .* got 1"),
+        ([_with(relevant=0)], r":1: relevant must be .* got 0"),
+        ([_with(), _with(relevant=False)], r":2: duplicate judgement"),
+        ([_VALID, "", _with(relevant="yes")], r":3: relevant must be"),
+    ],
+    ids=[
+        "not-an-object",
+        "broken-json",
+        "missing-key",
+        "extra-key",
+        "relevant-string",
+        "relevant-one",
+        "relevant-zero",
+        "duplicate",
+        "after-blank-line",
+    ],
+)
+def test_load_new_labels_rejects_bad_lines(
+    tmp_path: Path, lines: list[str], match: str
+) -> None:
+    path = _write_lines(tmp_path / "j.jsonl", lines)
+
+    with pytest.raises(ValueError, match=match):
+        load_new_labels(path)
