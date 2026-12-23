@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from conftest import MakePair
 
-from actqa.gold import (
+from actqa.evaluation.gold import (
     Category,
     GoldQuestion,
     Source,
@@ -15,7 +15,6 @@ from actqa.gold import (
     add_labels,
     check_labels,
     load_gold,
-    load_new_labels,
     save_gold,
 )
 
@@ -261,7 +260,7 @@ def test_real_gold_set_is_valid() -> None:
     assert len({q.pair for q in questions}) == 30
 
 
-# --- adding judged labels ------------------------------------------------
+# --- adding judged labels to gold set--------------------------------------
 
 
 def test_add_labels_rejects_unknown_pair(make_pair: MakePair) -> None:
@@ -355,93 +354,3 @@ def test_invalid_save_leaves_existing_file_untouched(
 
     assert path.read_text(encoding="utf-8") == before
     assert not (tmp_path / "gold.jsonl.tmp").exists()
-
-
-# --- loading judged labels -----------------------------------------------
-
-
-def _judgement(pair: str, chunk: str, relevant: bool | None) -> Record:
-    """A valid line of the judgements file."""
-    return {
-        "pair": pair,
-        "questions": [f"{pair} lex", f"{pair} user"],
-        "labelled": ["rct1"],
-        "chunk": chunk,
-        "text": f"Text of {chunk}.",
-        "relevant": relevant,
-    }
-
-
-def _write_lines(path: Path, lines: list[str]) -> Path:
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return path
-
-
-def test_load_new_labels_keeps_only_fully_judged_pairs(tmp_path: Path) -> None:
-    records = [
-        _judgement("rct01", "rct8", True),
-        _judgement("rct01", "rct6", False),
-        _judgement("rct01", "rct176", True),
-        _judgement("rct04", "rct157", False),
-        _judgement("rct05", "art4", True),
-        _judgement("rct05", "art5", None),
-    ]
-    path = _write_lines(tmp_path / "j.jsonl", [json.dumps(r) for r in records])
-
-    assert load_new_labels(path) == {"rct01": {"rct8", "rct176"}, "rct04": set()}
-
-
-def test_load_new_labels_missing_file(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        load_new_labels(tmp_path / "missing.jsonl")
-
-
-_REMOVE = object()  # marker: pass key=_REMOVE to _with to delete that key
-
-
-def _with(**changes: Any) -> str:
-    """A valid judgement line as JSON, with the given fields changed or removed."""
-    record = _judgement("rct01", "rct8", True)
-    for key, value in changes.items():
-        if value is _REMOVE:
-            del record[key]
-        else:
-            record[key] = value
-    return json.dumps(record)
-
-
-_VALID = json.dumps(_judgement("rct01", "rct6", False))
-
-
-@pytest.mark.parametrize(
-    ("lines", "match"),
-    [
-        (["[1, 2]"], r":1: expected a JSON object, got list"),
-        (["{oops"], r":1: "),
-        ([_with(chunk=_REMOVE)], r":1: missing keys \['chunk'\]"),
-        ([_with(note="close")], r":1: missing keys \[\], unexpected keys \['note'\]"),
-        ([_with(relevant="yes")], r":1: relevant must be .* got yes"),
-        ([_with(relevant=1)], r":1: relevant must be .* got 1"),
-        ([_with(relevant=0)], r":1: relevant must be .* got 0"),
-        ([_with(), _with(relevant=False)], r":2: duplicate judgement"),
-        ([_VALID, "", _with(relevant="yes")], r":3: relevant must be"),
-    ],
-    ids=[
-        "not-an-object",
-        "broken-json",
-        "missing-key",
-        "extra-key",
-        "relevant-string",
-        "relevant-one",
-        "relevant-zero",
-        "duplicate",
-        "after-blank-line",
-    ],
-)
-def test_load_new_labels_rejects_bad_lines(
-    tmp_path: Path, lines: list[str], match: str
-) -> None:
-    path = _write_lines(tmp_path / "j.jsonl", lines)
-
-    with pytest.raises(ValueError, match=match):
-        load_new_labels(path)

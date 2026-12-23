@@ -42,10 +42,6 @@ class GoldQuestion:
     source: Source
 
 
-_EXPECTED_KEYS_JUDGE = frozenset(
-    {"pair", "questions", "labelled", "chunk", "text", "relevant"}
-)
-
 _EXPECTED_KEYS_GOLD = frozenset(
     {"id", "pair", "wording", "question", "relevant", "category", "source"}
 )
@@ -174,6 +170,30 @@ def load_gold(path: Path) -> list[GoldQuestion]:
     return questions
 
 
+def save_gold(questions: Sequence[GoldQuestion], path: Path) -> None:
+    """Write the questions to path as JSON Lines, one question per line.
+
+    The questions are written to a temporary file next to path and loaded back
+    with load_gold; path is replaced only if that succeeds, so it never holds
+    an invalid gold set.
+
+    Raises:
+        ValueError: If the questions break a gold-set rule. Path is unchanged.
+    """
+    tmp_path = path.with_name(path.name + ".tmp")
+    with tmp_path.open("w", encoding="utf-8") as f:
+        for q in questions:
+            f.write(json.dumps(asdict(q), ensure_ascii=False) + "\n")
+
+    try:
+        load_gold(tmp_path)  # raises if the written file breaks any gold-set rule
+    except ValueError:
+        tmp_path.unlink()
+        raise
+
+    tmp_path.replace(path)
+
+
 def check_labels(questions: Sequence[GoldQuestion], chunk_ids: Iterable[str]) -> None:
     """Check that every relevant label is the ID of an existing chunk.
 
@@ -213,127 +233,3 @@ def add_labels(
             q = replace(q, relevant=q.relevant + tuple(sorted(added)))
         updated.append(q)
     return updated
-
-
-def save_gold(questions: Sequence[GoldQuestion], path: Path) -> None:
-    """Write the questions to path as JSON Lines, one question per line.
-
-    The questions are written to a temporary file next to path and loaded back
-    with load_gold; path is replaced only if that succeeds, so it never holds
-    an invalid gold set.
-
-    Raises:
-        ValueError: If the questions break a gold-set rule. Path is unchanged.
-    """
-    tmp_path = path.with_name(path.name + ".tmp")
-    with tmp_path.open("w", encoding="utf-8") as f:
-        for q in questions:
-            f.write(json.dumps(asdict(q), ensure_ascii=False) + "\n")
-
-    try:
-        load_gold(tmp_path)  # raises if the written file breaks any gold-set rule
-    except ValueError:
-        tmp_path.unlink()
-        raise
-
-    tmp_path.replace(path)
-
-
-@dataclass(frozen=True)
-class Judgement:
-    """One line of the judgements file: a pooled chunk judged for a pair.
-
-    ``relevant`` is None until the chunk has been judged.
-    """
-
-    pair: str
-    questions: list[str]
-    labelled: tuple[str, ...]
-    chunk: str
-    text: str
-    relevant: bool | None
-
-
-def _parse_judgement(record: Any) -> Judgement:
-    """Convert one decoded JSON line into a Judgement.
-
-    Raises:
-        ValueError: If the line is not a JSON object, its keys are not exactly
-            the expected ones, or ``relevant`` is not true, false or null.
-    """
-
-    if not isinstance(record, dict):
-        raise ValueError(f"expected a JSON object, got {type(record).__name__}")
-
-    keys = set(record)
-    if keys != _EXPECTED_KEYS_JUDGE:
-        missing = sorted(_EXPECTED_KEYS_JUDGE - keys)
-        unexpected = sorted(keys - _EXPECTED_KEYS_JUDGE)
-        raise ValueError(f"missing keys {missing}, unexpected keys {unexpected}")
-
-    relevant = record["relevant"]
-    if not (relevant is None or isinstance(relevant, bool)):
-        raise ValueError(f"relevant must be {[True, False, None]}, got {relevant}")
-
-    return Judgement(
-        pair=record["pair"],
-        questions=record["questions"],
-        labelled=record["labelled"],
-        chunk=record["chunk"],
-        text=record["text"],
-        relevant=relevant,
-    )
-
-
-def _check_and_filter_judgements(
-    judgements: dict[str, list[tuple[str, bool | None]]],
-) -> dict[str, set[str]]:
-    """Keep the fully judged pairs and their chunks judged relevant.
-
-    A pair is fully judged when none of its chunks is still unjudged. Fully
-    judged pairs with no relevant chunk map to an empty set; pairs still being
-    judged are left out.
-    """
-    filtered: dict[str, set[str]] = {}
-    for pair, chunks in judgements.items():
-        values = [c[1] for c in chunks]
-        if None not in values:
-            filtered[pair] = {chunk for chunk, rel in chunks if rel}
-    return filtered
-
-
-def load_new_labels(path: Path) -> dict[str, set[str]]:
-    """Load the judgements file and return the labels ready to merge.
-
-    Blank lines are skipped.
-
-    Returns:
-        For each fully judged pair, the chunk IDs judged relevant (possibly
-        none). Pairs with unjudged chunks are not included.
-
-    Raises:
-        ValueError: If a line is malformed or a (pair, chunk) appears twice.
-            The message names the file and line.
-    """
-    judgements: dict[str, list[tuple[str, bool | None]]] = defaultdict(
-        list[tuple[str, bool]]
-    )
-    seen_judgements: set[tuple[str, str]] = set()
-
-    with path.open("r", encoding="utf-8") as f:
-        for line_number, line in enumerate(f, start=1):
-            if not line.strip():
-                continue
-            try:
-                judgement = _parse_judgement(json.loads(line))
-                if (judgement.pair, judgement.chunk) in seen_judgements:
-                    raise ValueError(
-                        f"duplicate judgement {judgement.pair, judgement.chunk}"
-                    )
-            except ValueError as e:
-                raise ValueError(f"{path}:{line_number}: {e}") from e
-
-            seen_judgements.add((judgement.pair, judgement.chunk))
-            judgements[judgement.pair].append((judgement.chunk, judgement.relevant))
-
-    return _check_and_filter_judgements(judgements)

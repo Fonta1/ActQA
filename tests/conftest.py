@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from actqa.corpus import Chunk
-from actqa.gold import Category, GoldQuestion, Source, Wording
+from actqa.evaluation.gold import Category, GoldQuestion, Source, Wording
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
