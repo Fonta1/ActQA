@@ -1,9 +1,9 @@
-{"id": "rct01-lex", "pair": "rct01", "wording": "lexical", "question": "What is the purpose of the Regulation?", "relevant": ["rct1", "art1.par1"], "category": "single", "source": "rct"}
-{"id": "rct01-user", "pair": "rct01", "wording": "paraphrase", "question": "Why did the EU decide to make a law about AI?", "relevant": ["rct1", "art1.par1"], "category": "single", "source": "rct"}
-{"id": "rct02-lex", "pair": "rct02", "wording": "lexical", "question": "Which fundamental rights does this Regulation aim to protect?", "relevant": ["rct1", "art1.par1"], "category": "single", "source": "rct"}
-{"id": "rct02-user", "pair": "rct02", "wording": "paraphrase", "question": "Which basic rights is the new AI law supposed to protect?", "relevant": ["rct1", "art1.par1"], "category": "single", "source": "rct"}
-{"id": "rct03-lex", "pair": "rct03", "wording": "lexical", "question": "Does the Regulation ensure free movement of AI-based goods?", "relevant": ["rct1"], "category": "single", "source": "rct"}
-{"id": "rct03-user", "pair": "rct03", "wording": "paraphrase", "question": "I have an AI startup, can i provide my services across EU countries?", "relevant": ["rct1"], "category": "single", "source": "rct"}
+{"id": "rct01-lex", "pair": "rct01", "wording": "lexical", "question": "What is the purpose of the Regulation?", "relevant": ["rct1", "art1.par1", "rct176", "rct8"], "category": "single", "source": "rct"}
+{"id": "rct01-user", "pair": "rct01", "wording": "paraphrase", "question": "Why did the EU decide to make a law about AI?", "relevant": ["rct1", "art1.par1", "rct176", "rct8"], "category": "single", "source": "rct"}
+{"id": "rct02-lex", "pair": "rct02", "wording": "lexical", "question": "Which fundamental rights does this Regulation aim to protect?", "relevant": ["rct1", "art1.par1", "rct176", "rct8"], "category": "single", "source": "rct"}
+{"id": "rct02-user", "pair": "rct02", "wording": "paraphrase", "question": "Which basic rights is the new AI law supposed to protect?", "relevant": ["rct1", "art1.par1", "rct176", "rct8"], "category": "single", "source": "rct"}
+{"id": "rct03-lex", "pair": "rct03", "wording": "lexical", "question": "Does the Regulation ensure free movement of AI-based goods?", "relevant": ["rct1", "rct8"], "category": "single", "source": "rct"}
+{"id": "rct03-user", "pair": "rct03", "wording": "paraphrase", "question": "I have an AI startup, can i provide my services across EU countries?", "relevant": ["rct1", "rct8"], "category": "single", "source": "rct"}
 {"id": "rct04-lex", "pair": "rct04", "wording": "lexical", "question": "In accordance with which values should the Regulation be applied?", "relevant": ["rct2"], "category": "single", "source": "rct"}
 {"id": "rct04-user", "pair": "rct04", "wording": "paraphrase", "question": "Will the AI law be applied in a way that respects democracy and human rights?", "relevant": ["rct2"], "category": "single", "source": "rct"}
 {"id": "rct05-lex", "pair": "rct05", "wording": "lexical", "question": "What would the adoption of diverging national rules on AI systems lead to?", "relevant": ["rct3"], "category": "single", "source": "rct"}
