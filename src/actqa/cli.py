@@ -2,8 +2,8 @@
 
 import argparse
 import sys
-from collections import Counter
-from collections.abc import Mapping
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from actqa.bm25 import BM25
@@ -15,11 +15,18 @@ from actqa.dense import (
     DenseRetriever,
     SentenceTransformerEncoder,
 )
-from actqa.evaluation.gold import load_gold
+from actqa.evaluation.gold import (
+    GoldQuestion,
+    add_labels,
+    check_labels,
+    load_gold,
+    save_gold,
+)
 from actqa.evaluation.judgements import (
     append_judgements,
     build_pool_records,
     build_pools,
+    load_new_labels,
     load_pooled,
 )
 from actqa.retrieval import Retriever
@@ -101,6 +108,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=JUDGEMENTS_FILE,
         help=f"Judgements file (default: {JUDGEMENTS_FILE}).",
     )
+
+    merge = gold_commands.add_parser(
+        "merge", help="Merge the judged candidate chunks in the pool with the gold set."
+    )
+    merge.add_argument(
+        "--write",
+        action="store_true",
+        help="Update the gold set file.",
+    )
+    merge.add_argument(
+        "--gold",
+        type=Path,
+        default=GOLD_FILE,
+        help=f"Gold questions file (default: {GOLD_FILE}).",
+    )
+    merge.add_argument(
+        "--judgements",
+        type=Path,
+        default=JUDGEMENTS_FILE,
+        help=f"Judgements file (default: {JUDGEMENTS_FILE}).",
+    )
+
     return parser
 
 
@@ -129,8 +158,58 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "query":
         _resolve_model(parser, args)
         cmd_query(args)
-    elif args.command == "gold" and args.gold_command == "pool":
-        cmd_gold_pool(args)
+    elif args.command == "gold":
+        if args.gold_command == "pool":
+            cmd_gold_pool(args)
+        elif args.gold_command == "merge":
+            cmd_gold_merge(args)
+
+
+# --- gold pool command ---------------------------------------------------
+
+
+def cmd_gold_merge(args: argparse.Namespace) -> None:
+
+    questions = load_gold(args.gold)
+    new_labels = load_new_labels(args.judgements)
+    updated = add_labels(questions, new_labels)
+    check_labels(updated, (c.id for c in load_or_build_chunks()))
+
+    pooled_pairs = load_pooled(args.judgements).keys()
+    pending = sorted(set(pooled_pairs) - set(new_labels))
+    _print_merge_statistics(questions, new_labels, pending)
+
+    if not args.write:
+        return
+
+    save_gold(updated, args.gold)
+
+    print(f"updated {args.gold}")
+
+
+def _print_merge_statistics(
+    questions: Sequence[GoldQuestion],
+    new_labels: Mapping[str, set[str]],
+    pending: Sequence[str],
+) -> None:
+    """Print statistics of the merge operation.
+
+    Prints the number of relevant IDs to add for each question pair, the total
+    number of IDs to be merged, and the number of pairs still to be judged.
+    """
+
+    by_pair: dict[str, set[str]] = defaultdict(set)
+    for q in questions:
+        by_pair[q.pair].update(q.relevant)
+
+    total = 0
+    for key, values in new_labels.items():
+        added = set(values) - by_pair[key]
+        total += len(added)
+        print(f"{key} +{len(added)} {' '.join(sorted(added))}".rstrip())
+
+    print(f"total {total} relevant ids to be added")
+    print(f"pending: {len(pending)} pairs")
 
 
 # --- gold pool command ---------------------------------------------------

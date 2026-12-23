@@ -10,8 +10,8 @@ from actqa.bm25 import BM25
 from actqa.corpus import Chunk
 from actqa.dataset import save_chunks
 from actqa.dense import CachingEncoder, DenseRetriever
-from actqa.evaluation.gold import save_gold
-from actqa.evaluation.judgements import load_pooled
+from actqa.evaluation.gold import load_gold, save_gold
+from actqa.evaluation.judgements import append_judgements, load_pooled
 
 
 @pytest.fixture
@@ -196,3 +196,88 @@ def test_gold_pool_write_appends_once(chunks_file, gold_file, tmp_path, capsys):
     assert load_pooled(judgements) == {"art01": {"art3", "art5"}}
     assert len(judgements.read_text(encoding="utf-8").splitlines()) == 2
     assert "total  0 chunks" in capsys.readouterr().out
+
+
+# --- gold merge --------------------------------------------------------------
+
+
+@pytest.fixture
+def merge_files(tmp_path, make_pair, make_judgement):
+    """A gold set of two pairs: art01 fully judged (art3 relevant), art02 pending."""
+    gold = tmp_path / "gold.jsonl"
+    save_gold(make_pair("art01", ("art4",)) + make_pair("art02", ("art4",)), gold)
+    judgements = tmp_path / "judgements.jsonl"
+    append_judgements(
+        judgements,
+        [
+            make_judgement("art01", "art3", True),
+            make_judgement("art01", "art5", False),
+            make_judgement("art02", "art5", None),
+        ],
+    )
+    return gold, judgements
+
+
+def _merge_argv(gold, judgements, *extra):
+    return [
+        "gold",
+        "merge",
+        "--gold",
+        str(gold),
+        "--judgements",
+        str(judgements),
+        *extra,
+    ]
+
+
+def test_gold_merge_without_write_reports_only(chunks_file, merge_files, capsys):
+    gold, judgements = merge_files
+    before = gold.read_text(encoding="utf-8")
+
+    cli.main(_merge_argv(gold, judgements))
+
+    assert capsys.readouterr().out.splitlines() == [
+        "art01 +1 art3",
+        "total 1 relevant ids to be added",
+        "pending: 1 pairs",
+    ]
+    assert gold.read_text(encoding="utf-8") == before
+
+
+def test_gold_merge_write_updates_gold_once(chunks_file, merge_files, capsys):
+    gold, judgements = merge_files
+
+    cli.main(_merge_argv(gold, judgements, "--write"))
+    after_first = gold.read_text(encoding="utf-8")
+    cli.main(_merge_argv(gold, judgements, "--write"))
+
+    labels = {q.id: q.relevant for q in load_gold(gold)}
+    assert labels["art01-lex"] == labels["art01-user"] == ("art4", "art3")
+    assert labels["art02-lex"] == ("art4",)
+    assert gold.read_text(encoding="utf-8") == after_first
+    assert "art01 +0" in capsys.readouterr().out
+
+
+def test_gold_merge_rejects_unknown_chunk(chunks_file, merge_files, make_judgement):
+    gold, judgements = merge_files
+    append_judgements(judgements, [make_judgement("art01", "art99", True)])
+    before = gold.read_text(encoding="utf-8")
+
+    with pytest.raises(ValueError, match="art99"):
+        cli.main(_merge_argv(gold, judgements, "--write"))
+
+    assert gold.read_text(encoding="utf-8") == before
+
+
+def test_print_merge_statistics(make_pair, capsys):
+    questions = make_pair("rct01", ("rct1",)) + make_pair("rct04", ("rct2",))
+    new_labels = {"rct01": {"rct1", "rct8", "rct176"}, "rct04": set()}
+
+    cli._print_merge_statistics(questions, new_labels, ["rct05", "rct06"])
+
+    assert capsys.readouterr().out.splitlines() == [
+        "rct01 +2 rct176 rct8",
+        "rct04 +0",
+        "total 2 relevant ids to be added",
+        "pending: 2 pairs",
+    ]

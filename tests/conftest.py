@@ -5,6 +5,7 @@ import pytest
 
 from actqa.corpus import Chunk
 from actqa.evaluation.gold import Category, GoldQuestion, Source, Wording
+from actqa.evaluation.judgements import Judgement
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -96,5 +97,36 @@ def make_pair() -> MakePair:
                 (Wording.PARAPHRASE, "user"),
             ]
         ]
+
+    return make
+
+
+MakeJudgement = Callable[..., Judgement]
+
+
+@pytest.fixture
+def make_judgement() -> MakeJudgement:
+    """Return a function building one Judgement, as a line of the judgements file.
+
+    Only pair, chunk and relevant usually matter to a test; the text and the
+    labels can be overridden when they do.
+    """
+
+    def make(
+        pair: str,
+        chunk: str,
+        relevant: bool | None = None,
+        *,
+        text: str | None = None,
+        labelled: tuple[str, ...] = ("rct1",),
+    ) -> Judgement:
+        return Judgement(
+            pair=pair,
+            questions=[f"{pair} lex", f"{pair} user"],
+            labelled=labelled,
+            chunk=chunk,
+            text=text if text is not None else f"Text of {chunk}.",
+            relevant=relevant,
+        )
 
     return make

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import MakePair
+from conftest import MakeJudgement, MakePair
 
 from actqa.evaluation.gold import GoldQuestion
 from actqa.evaluation.judgements import (
@@ -245,34 +245,28 @@ def test_build_pool_records(make_pair: MakePair) -> None:
     ]
 
 
-def _record(chunk: str) -> Judgement:
-    "Returns a well formatted Judgement object"
-    return Judgement(
-        pair="rct01",
-        questions=["q lex", "q user"],
-        labelled=("rct1",),
-        chunk=chunk,
-        text="‘quoted’ text",
-        relevant=None,
-    )
-
-
-def test_append_creates_the_file(tmp_path: Path) -> None:
+def test_append_creates_the_file(tmp_path: Path, make_judgement: MakeJudgement) -> None:
     path = tmp_path / "j.jsonl"
+    records = [
+        make_judgement("rct01", "rct6", text="‘quoted’ text"),
+        make_judgement("rct01", "rct8"),
+    ]
 
-    append_judgements(path, [_record("rct6"), _record("rct8")])
+    append_judgements(path, records)
 
     assert load_pooled(path) == {"rct01": {"rct6", "rct8"}}
     assert "‘quoted’" in path.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("final_newline", [True, False], ids=["newline", "no-newline"])
-def test_append_keeps_existing_lines(tmp_path: Path, final_newline: bool) -> None:
+def test_append_keeps_existing_lines(
+    tmp_path: Path, make_judgement: MakeJudgement, final_newline: bool
+) -> None:
     path = tmp_path / "j.jsonl"
     existing = json.dumps(_judgement("rct01", "rct6", False))
     path.write_text(existing + ("\n" if final_newline else ""), encoding="utf-8")
 
-    append_judgements(path, [_record("rct8")])
+    append_judgements(path, [make_judgement("rct01", "rct8")])
 
     lines = path.read_text(encoding="utf-8").splitlines()
     assert lines[0] == existing
