@@ -1,8 +1,10 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from actqa.corpus import Chunk
+from actqa.gold import Category, GoldQuestion, Source, Wording
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -65,3 +67,34 @@ def fake_corpus() -> list[Chunk]:
     c2 = Chunk(kind="article", text="the provider", number="4")
     c3 = Chunk(kind="article", text="the the deployer", number="5")
     return [c1, c2, c3]
+
+
+MakePair = Callable[[str, tuple[str, ...]], list[GoldQuestion]]
+
+
+@pytest.fixture
+def make_pair() -> MakePair:
+    """Return a function building both wordings of a pair as GoldQuestions.
+
+    The questions share the given labels; their text is "<pair> lex" and
+    "<pair> user", so fake retrievers can be keyed on it.
+    """
+
+    def make(pair: str, relevant: tuple[str, ...]) -> list[GoldQuestion]:
+        return [
+            GoldQuestion(
+                id=f"{pair}-{suffix}",
+                pair=pair,
+                wording=wording,
+                question=f"{pair} {suffix}",
+                relevant=relevant,
+                category=Category.SINGLE,
+                source=Source(pair[:3]),
+            )
+            for wording, suffix in [
+                (Wording.LEXICAL, "lex"),
+                (Wording.PARAPHRASE, "user"),
+            ]
+        ]
+
+    return make

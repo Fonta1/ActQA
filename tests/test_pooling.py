@@ -1,6 +1,7 @@
 import pytest
+from conftest import MakePair
 
-from actqa.gold import Category, GoldQuestion, Source, Wording
+from actqa.gold import GoldQuestion
 from actqa.pooling import build_pools
 
 
@@ -16,25 +17,9 @@ class FakeRetriever:
         return [(chunk_id, 1.0) for chunk_id in self.results.get(query, [])[:k]]
 
 
-def _pair(pair: str, relevant: tuple[str, ...]) -> list[GoldQuestion]:
-    """Both wordings of a pair; the questions are named after the pair."""
-    return [
-        GoldQuestion(
-            id=f"{pair}-{suffix}",
-            pair=pair,
-            wording=wording,
-            question=f"{pair} {suffix}",
-            relevant=relevant,
-            category=Category.SINGLE,
-            source=Source(pair[:3]),
-        )
-        for wording, suffix in [(Wording.LEXICAL, "lex"), (Wording.PARAPHRASE, "user")]
-    ]
-
-
 @pytest.fixture
-def questions() -> list[GoldQuestion]:
-    return _pair("art01", ("art3",)) + _pair("anx01", ("anxIII",))
+def questions(make_pair: MakePair) -> list[GoldQuestion]:
+    return make_pair("art01", ("art3",)) + make_pair("anx01", ("anxIII",))
 
 
 def test_pool_is_union_over_retrievers_and_wordings(
