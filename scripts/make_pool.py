@@ -15,8 +15,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from actqa.cli import DEFAULT_MODEL, load_or_build_chunks, make_retriever
-from actqa.gold import GoldQuestion, Wording, load_gold
-from actqa.pooling import build_pools
+from actqa.evaluation.gold import GoldQuestion, Wording, load_gold
+from actqa.evaluation.judgements import build_pools
 
 GOLD_FILE = Path("evaluation/gold.jsonl")
 JUDGEMENTS_FILE = Path("evaluation/judgements.jsonl")
