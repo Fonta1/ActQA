@@ -1,14 +1,14 @@
 """Build judging pools for the gold set from the top results of several retrievers."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping, Sequence
 
 from actqa.gold import GoldQuestion
 from actqa.retrieval import Retriever
 
 
 def build_pools(
-    questions: Iterable[GoldQuestion],
+    questions: Sequence[GoldQuestion],
     retrievers: Mapping[str, Retriever],
     k: int = 10,
     pooled: Mapping[str, set[str]] | None = None,
