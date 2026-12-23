@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 
 from actqa.bm25 import BM25
@@ -14,6 +15,13 @@ from actqa.dense import (
     DenseRetriever,
     SentenceTransformerEncoder,
 )
+from actqa.evaluation.gold import load_gold
+from actqa.evaluation.judgements import (
+    append_judgements,
+    build_pool_records,
+    build_pools,
+    load_pooled,
+)
 from actqa.retrieval import Retriever
 from actqa.source import AI_ACT_CACHE, AI_ACT_SHA256, AI_ACT_URL, load_source
 
@@ -21,15 +29,22 @@ AI_ACT_CHUNKS = Path("data/ai_act_chunks.jsonl")
 EMBEDDING_CACHE = Path("data/embeddings")
 DEFAULT_MODEL = "bge-small"
 
+GOLD_FILE = Path("evaluation/gold.jsonl")
+JUDGEMENTS_FILE = Path("evaluation/judgements.jsonl")
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="actqa", description="Retrieval over the EU AI Act."
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
+
+    # --- build command -------------------------------------------------------
     subcommands.add_parser(
         "build", help="Download the AI Act and write the chunk dataset."
     )
+
+    # --- query command -------------------------------------------------------
     query = subcommands.add_parser("query", help="Search the AI Act.")
     query.add_argument("text", help="The question or keywords to search for.")
     query.add_argument(
@@ -48,6 +63,43 @@ def build_parser() -> argparse.ArgumentParser:
     )
     query.add_argument(
         "-k", type=_positive_int, default=3, help="Number of results (default: 3)."
+    )
+
+    # --- gold pool and merge commands ------------------------------------------
+    gold = subcommands.add_parser("gold", help="Pool or merge gold candidate chunks.")
+    gold_commands = gold.add_subparsers(dest="gold_command", required=True)
+    pool = gold_commands.add_parser(
+        "pool", help="Pool candidate chunks for judging the gold set."
+    )
+    pool.add_argument(
+        "-k",
+        type=_positive_int,
+        default=5,
+        help="Results per retriever and question (default: 5).",
+    )
+    pool.add_argument(
+        "--retrievers",
+        nargs="+",
+        choices=["bm25", "dense"],
+        default=["bm25", "dense"],
+        help="Retrievers to pool from (default: both).",
+    )
+    pool.add_argument(
+        "--write",
+        action="store_true",
+        help="Append the new candidates to the judgements file.",
+    )
+    pool.add_argument(
+        "--gold",
+        type=Path,
+        default=GOLD_FILE,
+        help=f"Gold questions file (default: {GOLD_FILE}).",
+    )
+    pool.add_argument(
+        "--judgements",
+        type=Path,
+        default=JUDGEMENTS_FILE,
+        help=f"Judgements file (default: {JUDGEMENTS_FILE}).",
     )
     return parser
 
@@ -77,6 +129,53 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "query":
         _resolve_model(parser, args)
         cmd_query(args)
+    elif args.command == "gold" and args.gold_command == "pool":
+        cmd_gold_pool(args)
+
+
+# --- gold pool command ---------------------------------------------------
+
+
+def cmd_gold_pool(args: argparse.Namespace) -> None:
+    """Pool new candidate chunks for the gold set and report the pool sizes.
+
+    With --write, append the new candidates to the judgements file, unjudged.
+    """
+    chunks = load_or_build_chunks()
+    texts = {chunk.id: chunk.text for chunk in chunks}
+    questions = load_gold(args.gold)
+    retrievers = {
+        name: make_retriever(name, DEFAULT_MODEL, chunks) for name in args.retrievers
+    }
+
+    pools = build_pools(
+        questions, retrievers, k=args.k, pooled=load_pooled(args.judgements)
+    )
+
+    _print_pool_statistics(pools, texts)
+
+    if not args.write:
+        return
+
+    judgements = build_pool_records(pools, questions, texts)
+
+    append_judgements(args.judgements, judgements)
+
+    print(f"wrote {len(judgements)} lines to {args.judgements}")
+
+
+def _print_pool_statistics(
+    pools: Mapping[str, list[str]], texts: Mapping[str, str]
+) -> None:
+    """Print the number of candidates per pair, then the total chunks and words."""
+    for pair, chunk_ids in pools.items():
+        print(f"{pair}  {len(chunk_ids):>3}")
+        total = sum(len(chunk_ids) for chunk_ids in pools.values())
+        words = sum(len(texts[c].split()) for ids in pools.values() for c in ids)
+    print(f"total  {total} chunks, {words} words")
+
+
+# --- build command -------------------------------------------------------
 
 
 def cmd_build() -> None:
@@ -96,12 +195,18 @@ def build_dataset() -> list[Chunk]:
     return chunks
 
 
+# --- query command -------------------------------------------------------
+
+
 def cmd_query(args: argparse.Namespace) -> None:
     """The `query` command: search the chunks and print the top results."""
     chunks = load_or_build_chunks()
     retriever = make_retriever(args.retriever, args.model, chunks)
     results = retriever.search(args.text, k=args.k)
     print_results(results, chunks)
+
+
+# --- commands' helpers -----------------------------------------------------
 
 
 def load_or_build_chunks() -> list[Chunk]:

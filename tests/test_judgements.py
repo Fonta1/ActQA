@@ -6,7 +6,14 @@ import pytest
 from conftest import MakePair
 
 from actqa.evaluation.gold import GoldQuestion
-from actqa.evaluation.judgements import build_pools, load_new_labels
+from actqa.evaluation.judgements import (
+    Judgement,
+    append_judgements,
+    build_pool_records,
+    build_pools,
+    load_new_labels,
+    load_pooled,
+)
 
 Record = dict[str, Any]
 
@@ -180,3 +187,93 @@ def test_load_new_labels_rejects_bad_lines(
 
     with pytest.raises(ValueError, match=match):
         load_new_labels(path)
+
+
+# --- pooled chunks already in the file -----------------------------------
+
+
+def test_load_pooled_groups_chunks_by_pair(tmp_path: Path) -> None:
+    records = [
+        _judgement("rct01", "rct8", True),
+        _judgement("rct01", "rct6", None),
+        _judgement("anx01", "anxIV", False),
+    ]
+    path = _write_lines(tmp_path / "j.jsonl", [json.dumps(r) for r in records])
+
+    assert load_pooled(path) == {"rct01": {"rct8", "rct6"}, "anx01": {"anxIV"}}
+
+
+def test_load_pooled_missing_file_is_empty(tmp_path: Path) -> None:
+    assert load_pooled(tmp_path / "missing.jsonl") == {}
+
+
+# --- building and appending pool records ---------------------------------
+
+
+def test_build_pool_records(make_pair: MakePair) -> None:
+    questions = make_pair("rct01", ("rct1",)) + make_pair("anx01", ("anxIII",))
+    texts = {"rct6": "Text six.", "rct8": "Text eight.", "anxIV": "Annex four."}
+    pools = {"rct01": ["rct6", "rct8"], "anx01": ["anxIV"]}
+
+    records = build_pool_records(pools, list(reversed(questions)), texts)
+
+    assert records == [
+        Judgement(
+            pair="rct01",
+            questions=["rct01 lex", "rct01 user"],
+            labelled=("rct1",),
+            chunk="rct6",
+            text="Text six.",
+            relevant=None,
+        ),
+        Judgement(
+            pair="rct01",
+            questions=["rct01 lex", "rct01 user"],
+            labelled=("rct1",),
+            chunk="rct8",
+            text="Text eight.",
+            relevant=None,
+        ),
+        Judgement(
+            pair="anx01",
+            questions=["anx01 lex", "anx01 user"],
+            labelled=("anxIII",),
+            chunk="anxIV",
+            text="Annex four.",
+            relevant=None,
+        ),
+    ]
+
+
+def _record(chunk: str) -> Judgement:
+    "Returns a well formatted Judgement object"
+    return Judgement(
+        pair="rct01",
+        questions=["q lex", "q user"],
+        labelled=("rct1",),
+        chunk=chunk,
+        text="‘quoted’ text",
+        relevant=None,
+    )
+
+
+def test_append_creates_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "j.jsonl"
+
+    append_judgements(path, [_record("rct6"), _record("rct8")])
+
+    assert load_pooled(path) == {"rct01": {"rct6", "rct8"}}
+    assert "‘quoted’" in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("final_newline", [True, False], ids=["newline", "no-newline"])
+def test_append_keeps_existing_lines(tmp_path: Path, final_newline: bool) -> None:
+    path = tmp_path / "j.jsonl"
+    existing = json.dumps(_judgement("rct01", "rct6", False))
+    path.write_text(existing + ("\n" if final_newline else ""), encoding="utf-8")
+
+    append_judgements(path, [_record("rct8")])
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == existing
+    assert [json.loads(line)["chunk"] for line in lines] == ["rct6", "rct8"]

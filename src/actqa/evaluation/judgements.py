@@ -1,11 +1,11 @@
 import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from actqa.evaluation.gold import GoldQuestion
+from actqa.evaluation.gold import GoldQuestion, Wording
 from actqa.retrieval import Retriever
 
 _EXPECTED_KEYS_JUDGE = frozenset(
@@ -52,7 +52,7 @@ def _parse_judgement(record: Any) -> Judgement:
     return Judgement(
         pair=record["pair"],
         questions=record["questions"],
-        labelled=record["labelled"],
+        labelled=tuple(record["labelled"]),
         chunk=record["chunk"],
         text=record["text"],
         relevant=relevant,
@@ -160,3 +160,78 @@ def build_pools(
                 candidates.update(chunk_id for chunk_id, _ in results)
         pools[pair] = sorted(candidates - known)
     return pools
+
+
+def load_pooled(path: Path) -> dict[str, set[str]]:
+    """Return the chunks already in the judgements file, judged or not, by pair.
+
+    A missing file means nothing has been pooled yet and gives an empty dict.
+    """
+    pooled: defaultdict[str, set[str]] = defaultdict(set)
+    if path.exists():
+        with path.open("r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    record = json.loads(line)
+                    pooled[record["pair"]].add(record["chunk"])
+    return dict(pooled)
+
+
+def build_pool_records(
+    pools: Mapping[str, list[str]],
+    questions: Sequence[GoldQuestion],
+    texts: Mapping[str, str],
+) -> list[Judgement]:
+    """Build one unjudged Judgement per pooled chunk, ready to write.
+
+    Each record carries both questions of its pair (lexical first), the pair's
+    current labels and the chunk's text, so it can be judged from the file
+    alone.
+
+    Args:
+        pools: Chunk IDs to judge, by pair, as returned by build_pools.
+        questions: The gold questions; every pair in pools must have both.
+        texts: Chunk text by chunk ID.
+    """
+    pool_records: list[Judgement] = []
+    by_pair: defaultdict[str, list[GoldQuestion]] = defaultdict(list)
+
+    for question in questions:
+        by_pair[question.pair].append(question)
+
+    for pair, chunk_ids in pools.items():
+        by_wording = {q.wording: q for q in by_pair[pair]}
+        lexical = by_wording[Wording.LEXICAL]
+        paraphrase = by_wording[Wording.PARAPHRASE]
+
+        for chunk_id in chunk_ids:
+            record = Judgement(
+                pair=pair,
+                questions=[lexical.question, paraphrase.question],
+                labelled=lexical.relevant,
+                chunk=chunk_id,
+                text=texts[chunk_id],
+                relevant=None,
+            )
+            pool_records.append(record)
+
+    return pool_records
+
+
+def append_judgements(path: Path, judgements: Sequence[Judgement]) -> None:
+    """Append judgements to path as JSON Lines, one judgement per line.
+
+    The file is created if it does not exist. If its last line lacks a final
+    newline (as can happen after editing it by hand), one is added first, so
+    the new lines never join the last existing one.
+    """
+    needs_newline = (
+        path.exists()
+        and path.stat().st_size > 0
+        and not path.read_text(encoding="utf-8").endswith("\n")
+    )
+    with path.open("a", encoding="utf-8") as f:
+        if needs_newline:
+            f.write("\n")
+        for judgement in judgements:
+            f.write(json.dumps(asdict(judgement), ensure_ascii=False) + "\n")

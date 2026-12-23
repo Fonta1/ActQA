@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -9,6 +10,8 @@ from actqa.bm25 import BM25
 from actqa.corpus import Chunk
 from actqa.dataset import save_chunks
 from actqa.dense import CachingEncoder, DenseRetriever
+from actqa.evaluation.gold import save_gold
+from actqa.evaluation.judgements import load_pooled
 
 
 @pytest.fixture
@@ -141,3 +144,55 @@ def test_importing_cli_does_not_import_torch():
     result = subprocess.run([sys.executable, "-c", code])
 
     assert result.returncode == 0
+
+
+# --- gold pool ---------------------------------------------------------------
+
+
+@pytest.fixture
+def gold_file(tmp_path, make_pair):
+    """A valid gold set with one pair about deployers, already labelled with art4."""
+    questions = [
+        replace(q, question="Who is the deployer?")
+        for q in make_pair("art01", ("art4",))
+    ]
+    path = tmp_path / "gold.jsonl"
+    save_gold(questions, path)
+    return path
+
+
+def _pool_argv(gold_file, judgements, *extra):
+    return [
+        "gold",
+        "pool",
+        "--retrievers",
+        "bm25",
+        "--gold",
+        str(gold_file),
+        "--judgements",
+        str(judgements),
+        *extra,
+    ]
+
+
+def test_gold_pool_without_write_only_reports(chunks_file, gold_file, tmp_path, capsys):
+    judgements = tmp_path / "judgements.jsonl"
+
+    cli.main(_pool_argv(gold_file, judgements))
+
+    out = capsys.readouterr().out
+    assert "art01    2" in out
+    assert "total  2 chunks" in out
+    assert not judgements.exists()
+
+
+def test_gold_pool_write_appends_once(chunks_file, gold_file, tmp_path, capsys):
+    judgements = tmp_path / "judgements.jsonl"
+
+    cli.main(_pool_argv(gold_file, judgements, "--write"))
+    cli.main(_pool_argv(gold_file, judgements, "--write"))
+
+    # art4 is already labelled; the second run finds nothing new.
+    assert load_pooled(judgements) == {"art01": {"art3", "art5"}}
+    assert len(judgements.read_text(encoding="utf-8").splitlines()) == 2
+    assert "total  0 chunks" in capsys.readouterr().out
