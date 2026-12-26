@@ -1,13 +1,12 @@
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from enum import StrEnum
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from actqa.evaluation.gold import GoldQuestion
 from actqa.evaluation.metrics import recall_at_k, reciprocal_rank
-
-Metrics = Literal["recall", "rr"]
 
 _SUMMARY_COLUMNS = ("overall", "lexical", "paraphrase", "gain")
 _HEADERS = {
@@ -18,6 +17,14 @@ _HEADERS = {
     "paraphrase": "Paraphrase",
     "gain": "Paraphrase gain",
 }
+
+
+class Metric(StrEnum):
+    RECALL = "recall"
+    RR = "rr"
+
+
+METRIC_NAMES = {Metric.RECALL: "Recall", Metric.RR: "MRR"}
 
 
 def score_questions(
@@ -90,7 +97,7 @@ def _summary_row(label: str, pairs: pd.DataFrame) -> dict[str, Any]:
 
 
 def summary_table(
-    scores: pd.DataFrame, metric: Metrics, baseline: str = "bm25"
+    scores: pd.DataFrame, metric: Metric, baseline: str | None = None
 ) -> pd.DataFrame:
     """Build the results table for one metric, with paired comparisons.
 
@@ -102,12 +109,14 @@ def summary_table(
     Args:
         scores: Per-question scores, as returned by score_questions.
         metric: The score column to summarise, "recall" or "rr".
-        baseline: The retriever every other one is compared with.
+        baseline: The retriever every other one is compared with, or None
+        for no comparison rows.
 
     Returns:
-        One row per retriever, then one "<retriever> − <baseline>" row per other
-        retriever. Each has n (the number of pairs) and, for overall, lexical,
-        paraphrase and gain, a (mean, half-width) tuple.
+        One row per retriever, then, with a baseline, one
+        "<retriever> − <baseline>" row per other retriever. Each has n (the
+        number of pairs) and, for overall, lexical, paraphrase and gain, a
+        (mean, half-width) tuple.
 
     Raises:
         ValueError: If baseline is not among the retrievers in scores.
@@ -115,7 +124,7 @@ def summary_table(
 
     retrievers = scores["retriever"].unique()
 
-    if baseline not in retrievers:
+    if baseline is not None and baseline not in retrievers:
         raise ValueError(
             f"baseline {baseline!r} is not among the evaluated retrievers:"
             f" {sorted(retrievers)}"
@@ -132,9 +141,10 @@ def summary_table(
     for retriever in retrievers:
         results.append(_summary_row(retriever, by_pair.loc[retriever]))
 
-    for retriever in [r for r in retrievers if r != baseline]:
-        difference = by_pair.loc[retriever] - by_pair.loc[baseline]
-        results.append(_summary_row(f"{retriever} − {baseline}", difference))
+    if baseline is not None:
+        for retriever in [r for r in retrievers if r != baseline]:
+            difference = by_pair.loc[retriever] - by_pair.loc[baseline]
+            results.append(_summary_row(f"{retriever} − {baseline}", difference))
 
     return pd.DataFrame(results)
 

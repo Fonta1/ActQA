@@ -6,6 +6,7 @@ from conftest import MakePair  # noqa: E402
 
 from actqa.evaluation.gold import Category, Wording  # noqa: E402
 from actqa.evaluation.report import (  # noqa: E402
+    Metric,
     format_table,
     mean_ci,
     score_questions,
@@ -118,7 +119,7 @@ def test_mean_ci_rejects_empty() -> None:
 
 
 def test_summary_table(scores) -> None:
-    table = summary_table(scores, "recall", baseline="bm25")
+    table = summary_table(scores, Metric.RECALL, baseline="bm25")
 
     assert table["retriever"].tolist() == ["bm25", "bge", "bge − bm25"]
     assert table["n"].tolist() == [3, 3, 3]
@@ -141,7 +142,7 @@ def test_summary_table(scores) -> None:
 
 def test_summary_table_rejects_unknown_baseline(scores) -> None:
     with pytest.raises(ValueError, match="bm52"):
-        summary_table(scores, "recall", baseline="bm52")
+        summary_table(scores, Metric.RECALL, baseline="bm52")
 
 
 def test_format_table() -> None:
@@ -171,3 +172,10 @@ def test_format_table() -> None:
         },
     ]
     assert table.loc[0, "overall"] == (0.5, 0.1234)
+
+
+def test_summary_table_without_baseline_has_no_comparison_rows(scores) -> None:
+    table = summary_table(scores, Metric.RECALL)
+
+    assert table["retriever"].tolist() == ["bm25", "bge"]
+    assert table.loc[1, "gain"][0] == pytest.approx(1 / 3)
