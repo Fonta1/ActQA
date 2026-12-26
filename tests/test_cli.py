@@ -447,3 +447,11 @@ def test_evaluate_long_chunks_empty_side(
     cli.main(_evaluate_long(two_pair_gold))
 
     assert message in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("bm25", "bm25"), ("dense", "dense (bge-small)")],
+)
+def test_retriever_label(name, expected):
+    assert cli._retriever_label(name, "bge-small") == expected

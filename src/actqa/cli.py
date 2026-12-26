@@ -411,17 +411,24 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     rankings: dict[str, dict[str, list[str]]] = {}
 
     for name, retriever in retrievers.items():
-        rankings[name] = {}
+        label = _retriever_label(name, DEFAULT_MODEL)
+        rankings[label] = {}
         for q in questions:
             results = retriever.search(q.question, k=args.k)
-            rankings[name][q.id] = [chunk_id for chunk_id, _ in results]
+            rankings[label][q.id] = [chunk_id for chunk_id, _ in results]
+
+    baseline = (
+        _retriever_label(args.baseline, DEFAULT_MODEL)
+        if args.baseline is not None
+        else None
+    )
 
     scores = score_questions(questions, rankings, args.k)
 
     parts = [f"Gold file sha256: `{gold_hash}`"]
     print(f"Gold file version: {gold_hash}")
     for metric in Metric:
-        table = format_table(summary_table(scores, metric, args.baseline))
+        table = format_table(summary_table(scores, metric, baseline))
 
         print(f"{METRIC_NAMES[metric]}@{args.k}")
         print(table.to_string(index=False))
@@ -446,7 +453,7 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
             other_scores = scores.loc[~mask]
 
             for metric in Metric:
-                table = format_table(summary_table(long_scores, metric, args.baseline))
+                table = format_table(summary_table(long_scores, metric, baseline))
 
                 print(f"{METRIC_NAMES[metric]}@{args.k} on long-chunk pairs")
                 print(table.to_string(index=False))
@@ -461,9 +468,7 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
                 parts.append(message)
             else:
                 for metric in Metric:
-                    table = format_table(
-                        summary_table(other_scores, metric, args.baseline)
-                    )
+                    table = format_table(summary_table(other_scores, metric, baseline))
 
                     print(f"{METRIC_NAMES[metric]}@{args.k} on other pairs")
                     print(table.to_string(index=False))
@@ -482,6 +487,11 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
 
     if args.markdown is not None:
         args.markdown.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+
+
+def _retriever_label(name: str, model: str) -> str:
+    """Name a retriever in the results tables: bm25, or the dense model used."""
+    return name if name == "bm25" else f"dense ({model})"
 
 
 def _token_counts(chunks: list[Chunk], model_name: str) -> tuple[dict[str, int], int]:
