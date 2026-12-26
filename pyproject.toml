@@ -19,6 +19,12 @@ license = "MIT"
 [project.scripts]
 actqa = "actqa.cli:main"
 
+[project.optional-dependencies]
+eval = [
+    "pandas>=3.1.2",
+    "tabulate>=0.10.0",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]
 build-backend = "uv_build"
@@ -28,6 +34,8 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "pandas>=3.1.2",
+    "tabulate>=0.10.0",
 ]
 
 [[tool.uv.index]]
