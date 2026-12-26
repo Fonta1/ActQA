@@ -352,3 +352,98 @@ def test_evaluate_warns_beyond_pool_depth(chunks_file, gold_file, capsys):
     cli.main(["evaluate", "--retrievers", "bm25", "--gold", str(gold_file), "-k", "6"])
 
     assert "scores are lower bounds" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        ([], None),
+        (["--long-chunks"], "bge-small"),
+        (["--long-chunks", "--long-chunk-model", "bge-small"], "bge-small"),
+    ],
+    ids=["off", "flag-uses-default", "explicit"],
+)
+def test_resolve_long_chunk_model(argv, expected):
+    parser = cli.build_parser()
+    args = parser.parse_args(["evaluate", *argv])
+
+    cli._resolve_long_chunk_model(parser, args)
+
+    assert args.long_chunk_model == expected
+
+
+def test_long_chunk_model_requires_long_chunks(capsys):
+    parser = cli.build_parser()
+    args = parser.parse_args(["evaluate", "--long-chunk-model", "bge-small"])
+
+    with pytest.raises(SystemExit):
+        cli._resolve_long_chunk_model(parser, args)
+
+    assert (
+        "--long-chunk-model only applies with --long-chunks" in capsys.readouterr().err
+    )
+
+
+@pytest.fixture
+def two_pair_gold(tmp_path, make_pair):
+    """art01 is answered by art3, art02 by art4; only art3 will count as long."""
+    questions = [
+        replace(q, question="Who is the deployer?")
+        for q in make_pair("art01", ("art3",))
+    ] + [
+        replace(q, question="Who is the provider?")
+        for q in make_pair("art02", ("art4",))
+    ]
+    path = tmp_path / "gold.jsonl"
+    save_gold(questions, path)
+    return path
+
+
+def _evaluate_long(gold, *extra):
+    return [
+        "evaluate",
+        "--retrievers",
+        "bm25",
+        "--gold",
+        str(gold),
+        "--long-chunks",
+        *extra,
+    ]
+
+
+def test_evaluate_long_chunk_tables(
+    chunks_file, two_pair_gold, tmp_path, monkeypatch, capsys
+):
+    counts = {"art3": 900, "art4": 100, "art5": 100}
+    monkeypatch.setattr(cli, "_token_counts", lambda chunks, model: (counts, 512))
+    markdown = tmp_path / "results.md"
+
+    cli.main(_evaluate_long(two_pair_gold, "--markdown", str(markdown)))
+
+    out = capsys.readouterr().out
+    for heading in (
+        "Recall@5 on long-chunk pairs",
+        "Recall@5 on other pairs",
+        "MRR@5 on long-chunk pairs",
+        "MRR@5 on other pairs",
+    ):
+        assert heading in out
+        assert f"## {heading}" in markdown.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("counts", "message"),
+    [
+        ({"art3": 100, "art4": 100, "art5": 100}, "no long-chunk tables"),
+        ({"art3": 900, "art4": 900, "art5": 900}, "no other-pairs tables"),
+    ],
+    ids=["none-long", "all-long"],
+)
+def test_evaluate_long_chunks_empty_side(
+    chunks_file, two_pair_gold, monkeypatch, capsys, counts, message
+):
+    monkeypatch.setattr(cli, "_token_counts", lambda chunks, model: (counts, 512))
+
+    cli.main(_evaluate_long(two_pair_gold))
+
+    assert message in capsys.readouterr().out

@@ -174,7 +174,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"Also write the tables as Markdown (default path: {RESULTS_FILE}).",
     )
-
+    evaluate.add_argument(
+        "--long-chunks",
+        action="store_true",
+        help="Also break the results down by long-chunk pairs.",
+    )
+    evaluate.add_argument(
+        "--long-chunk-model",
+        choices=sorted(KNOWN_MODELS),
+        default=None,
+        help=(
+            "Model whose tokenizer and window define long chunks, used with "
+            f"--long-chunks (default: {DEFAULT_MODEL})."
+        ),
+    )
     return parser
 
 
@@ -209,6 +222,16 @@ def _resolve_baseline(
         parser.error(f"--baseline {args.baseline!r} must be one of --retrievers")
 
 
+def _resolve_long_chunk_model(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Reject --long-chunk-model without --long-chunks; default it with the flag."""
+    if args.long_chunk_model is not None and not args.long_chunks:
+        parser.error("--long-chunk-model only applies with --long-chunks")
+    if args.long_chunks and args.long_chunk_model is None:
+        args.long_chunk_model = DEFAULT_MODEL
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -225,6 +248,7 @@ def main(argv: list[str] | None = None) -> None:
             cmd_gold_merge(args)
     elif args.command == "evaluate":
         _resolve_baseline(parser, args)
+        _resolve_long_chunk_model(parser, args)
         cmd_evaluate(args)
 
 
@@ -369,6 +393,7 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
         METRIC_NAMES,
         Metric,
         format_table,
+        long_chunk_pairs,
         score_questions,
         summary_table,
     )
@@ -405,6 +430,48 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
         parts.append(f"## {METRIC_NAMES[metric]}@{args.k}")
         parts.append(table.to_markdown(index=False))
 
+    if args.long_chunks:
+        counts, limit = _token_counts(chunks, args.long_chunk_model)
+        long_pairs = long_chunk_pairs(questions, counts, limit)
+        if not long_pairs:
+            message = (
+                f"No pair has all its relevant chunks over {limit} tokens; "
+                "no long-chunk tables."
+            )
+            print(message)
+            parts.append(message)
+        else:
+            mask = scores["pair"].isin(long_pairs)
+            long_scores = scores.loc[mask]
+            other_scores = scores.loc[~mask]
+
+            for metric in Metric:
+                table = format_table(summary_table(long_scores, metric, args.baseline))
+
+                print(f"{METRIC_NAMES[metric]}@{args.k} on long-chunk pairs")
+                print(table.to_string(index=False))
+                print()
+
+                parts.append(f"## {METRIC_NAMES[metric]}@{args.k} on long-chunk pairs")
+                parts.append(table.to_markdown(index=False))
+
+            if other_scores.empty:
+                message = "Every pair is a long-chunk pair; no other-pairs tables."
+                print(message)
+                parts.append(message)
+            else:
+                for metric in Metric:
+                    table = format_table(
+                        summary_table(other_scores, metric, args.baseline)
+                    )
+
+                    print(f"{METRIC_NAMES[metric]}@{args.k} on other pairs")
+                    print(table.to_string(index=False))
+                    print()
+
+                    parts.append(f"## {METRIC_NAMES[metric]}@{args.k} on other pairs")
+                    parts.append(table.to_markdown(index=False))
+
     if args.k > POOL_DEPTH:
         note = (
             f"Note: ranks beyond {POOL_DEPTH} include unjudged chunks,"
@@ -415,6 +482,25 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
 
     if args.markdown is not None:
         args.markdown.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+
+
+def _token_counts(chunks: list[Chunk], model_name: str) -> tuple[dict[str, int], int]:
+    """Count each chunk's tokens with the model's tokenizer, special tokens included.
+
+    Returns the counts by chunk ID and the model's maximum input length, the
+    limit beyond which the encoder truncates.
+    """
+
+    from transformers import AutoTokenizer, logging
+
+    logging.set_verbosity_error()
+
+    tokenizer = AutoTokenizer.from_pretrained(KNOWN_MODELS[model_name].model_id)
+
+    counts: dict[str, int] = {}
+    counts = {chunk.id: len(tokenizer.encode(chunk.text)) for chunk in chunks}
+
+    return counts, tokenizer.model_max_length
 
 
 # --- commands' helpers -----------------------------------------------------
