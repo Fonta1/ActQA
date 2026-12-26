@@ -1,8 +1,11 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from actqa.corpus import Chunk
+from actqa.evaluation.gold import Category, GoldQuestion, Source, Wording
+from actqa.evaluation.judgements import Judgement
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -65,3 +68,65 @@ def fake_corpus() -> list[Chunk]:
     c2 = Chunk(kind="article", text="the provider", number="4")
     c3 = Chunk(kind="article", text="the the deployer", number="5")
     return [c1, c2, c3]
+
+
+MakePair = Callable[[str, tuple[str, ...]], list[GoldQuestion]]
+
+
+@pytest.fixture
+def make_pair() -> MakePair:
+    """Return a function building both wordings of a pair as GoldQuestions.
+
+    The questions share the given labels; their text is "<pair> lex" and
+    "<pair> user", so fake retrievers can be keyed on it.
+    """
+
+    def make(pair: str, relevant: tuple[str, ...]) -> list[GoldQuestion]:
+        return [
+            GoldQuestion(
+                id=f"{pair}-{suffix}",
+                pair=pair,
+                wording=wording,
+                question=f"{pair} {suffix}",
+                relevant=relevant,
+                category=Category.SINGLE,
+                source=Source(pair[:3]),
+            )
+            for wording, suffix in [
+                (Wording.LEXICAL, "lex"),
+                (Wording.PARAPHRASE, "user"),
+            ]
+        ]
+
+    return make
+
+
+MakeJudgement = Callable[..., Judgement]
+
+
+@pytest.fixture
+def make_judgement() -> MakeJudgement:
+    """Return a function building one Judgement, as a line of the judgements file.
+
+    Only pair, chunk and relevant usually matter to a test; the text and the
+    labels can be overridden when they do.
+    """
+
+    def make(
+        pair: str,
+        chunk: str,
+        relevant: bool | None = None,
+        *,
+        text: str | None = None,
+        labelled: tuple[str, ...] = ("rct1",),
+    ) -> Judgement:
+        return Judgement(
+            pair=pair,
+            questions=[f"{pair} lex", f"{pair} user"],
+            labelled=labelled,
+            chunk=chunk,
+            text=text if text is not None else f"Text of {chunk}.",
+            relevant=relevant,
+        )
+
+    return make
