@@ -1,3 +1,4 @@
+import hashlib
 import subprocess
 import sys
 from dataclasses import replace
@@ -139,8 +140,9 @@ def test_print_results_collapses_whitespace_and_truncates(capsys):
 # --- startup cost -----------------------------------------------------------
 
 
-def test_importing_cli_does_not_import_torch():
-    code = "import sys, actqa.cli; sys.exit('torch' in sys.modules)"
+@pytest.mark.parametrize("module", ["torch", "pandas"])
+def test_importing_cli_does_not_import_heavy_modules(module):
+    code = f"import sys, actqa.cli; sys.exit({module!r} in sys.modules)"
     result = subprocess.run([sys.executable, "-c", code])
 
     assert result.returncode == 0
@@ -281,3 +283,72 @@ def test_print_merge_statistics(make_pair, capsys):
         "total 2 relevant ids to be added",
         "pending: 2 pairs",
     ]
+
+
+# --- evaluate ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        ([], "bm25"),
+        (["--retrievers", "dense"], None),
+        (["--baseline", "dense"], "dense"),
+    ],
+    ids=["default-bm25", "no-bm25-no-baseline", "explicit"],
+)
+def test_resolve_baseline(argv, expected):
+    parser = cli.build_parser()
+    args = parser.parse_args(["evaluate", *argv])
+
+    cli._resolve_baseline(parser, args)
+
+    assert args.baseline == expected
+
+
+def test_resolve_baseline_rejects_baseline_not_evaluated(capsys):
+    parser = cli.build_parser()
+    args = parser.parse_args(
+        ["evaluate", "--retrievers", "dense", "--baseline", "bm25"]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli._resolve_baseline(parser, args)
+
+    assert exc_info.value.code == 2
+    assert "--baseline 'bm25' must be one of --retrievers" in capsys.readouterr().err
+
+
+def test_evaluate_prints_and_writes_tables(chunks_file, gold_file, tmp_path, capsys):
+    markdown = tmp_path / "results.md"
+
+    cli.main(
+        [
+            "evaluate",
+            "--retrievers",
+            "bm25",
+            "--gold",
+            str(gold_file),
+            "--markdown",
+            str(markdown),
+        ]
+    )
+
+    gold_hash = hashlib.sha256(gold_file.read_bytes()).hexdigest()
+    out = capsys.readouterr().out
+    assert gold_hash in out
+    assert "Recall@5" in out
+    assert "MRR@5" in out
+    assert "lower bounds" not in out
+    text = markdown.read_text(encoding="utf-8")
+    assert gold_hash in text
+    assert "## Recall@5" in text
+    assert "## MRR@5" in text
+    assert "| Retriever" in text
+    assert text.endswith("\n")
+
+
+def test_evaluate_warns_beyond_pool_depth(chunks_file, gold_file, capsys):
+    cli.main(["evaluate", "--retrievers", "bm25", "--gold", str(gold_file), "-k", "6"])
+
+    assert "scores are lower bounds" in capsys.readouterr().out

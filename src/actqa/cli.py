@@ -1,6 +1,7 @@
-"""Command-line entry point: build the AI Act chunk dataset."""
+"""Command-line interface for ActQA."""
 
 import argparse
+import hashlib
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
@@ -23,6 +24,7 @@ from actqa.evaluation.gold import (
     save_gold,
 )
 from actqa.evaluation.judgements import (
+    POOL_DEPTH,
     append_judgements,
     build_pool_records,
     build_pools,
@@ -35,9 +37,11 @@ from actqa.source import AI_ACT_CACHE, AI_ACT_SHA256, AI_ACT_URL, load_source
 AI_ACT_CHUNKS = Path("data/ai_act_chunks.jsonl")
 EMBEDDING_CACHE = Path("data/embeddings")
 DEFAULT_MODEL = "bge-small"
+DEFAULT_BASELINE = "bm25"
 
 GOLD_FILE = Path("evaluation/gold.jsonl")
 JUDGEMENTS_FILE = Path("evaluation/judgements.jsonl")
+RESULTS_FILE = Path("evaluation/results.md")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,8 +85,8 @@ def build_parser() -> argparse.ArgumentParser:
     pool.add_argument(
         "-k",
         type=_positive_int,
-        default=5,
-        help="Results per retriever and question (default: 5).",
+        default=POOL_DEPTH,
+        help=f"Results per retriever and question (default: {POOL_DEPTH}).",
     )
     pool.add_argument(
         "--retrievers",
@@ -130,6 +134,47 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Judgements file (default: {JUDGEMENTS_FILE}).",
     )
 
+    # --- evaluate command ------------------------------------------
+    evaluate = subcommands.add_parser(
+        "evaluate", help="Evaluate retrievers on the gold questions."
+    )
+    evaluate.add_argument(
+        "-k",
+        type=_positive_int,
+        default=POOL_DEPTH,
+        help=f"Results per retriever and question (default: {POOL_DEPTH}).",
+    )
+    evaluate.add_argument(
+        "--retrievers",
+        nargs="+",
+        choices=["bm25", "dense"],
+        default=["bm25", "dense"],
+        help="Retrievers to evaluate (default: both).",
+    )
+    evaluate.add_argument(
+        "--baseline",
+        choices=["bm25", "dense"],
+        default=None,
+        help=(
+            f"Retriever the others are compared with"
+            f" (default: {DEFAULT_BASELINE}, if evaluated)."
+        ),
+    )
+    evaluate.add_argument(
+        "--gold",
+        type=Path,
+        default=GOLD_FILE,
+        help=f"Gold questions file (default: {GOLD_FILE}).",
+    )
+    evaluate.add_argument(
+        "--markdown",
+        type=Path,
+        nargs="?",
+        const=RESULTS_FILE,
+        default=None,
+        help=f"Also write the tables as Markdown (default path: {RESULTS_FILE}).",
+    )
+
     return parser
 
 
@@ -149,6 +194,21 @@ def _resolve_model(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         args.model = DEFAULT_MODEL
 
 
+def _resolve_baseline(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Default the baseline to bm25 when it is evaluated; reject one not evaluated.
+
+    Without bm25 among the retrievers and no --baseline, there is no baseline,
+    and the tables have no comparison rows.
+    """
+
+    if args.baseline is None and DEFAULT_BASELINE in args.retrievers:
+        args.baseline = DEFAULT_BASELINE
+    if args.baseline is not None and args.baseline not in args.retrievers:
+        parser.error(f"--baseline {args.baseline!r} must be one of --retrievers")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -163,12 +223,20 @@ def main(argv: list[str] | None = None) -> None:
             cmd_gold_pool(args)
         elif args.gold_command == "merge":
             cmd_gold_merge(args)
+    elif args.command == "evaluate":
+        _resolve_baseline(parser, args)
+        cmd_evaluate(args)
 
 
-# --- gold pool command ---------------------------------------------------
+# --- gold merge command ---------------------------------------------------
 
 
 def cmd_gold_merge(args: argparse.Namespace) -> None:
+    """Merge the fully judged pairs' relevant chunks into the gold set.
+
+    Reports what each pair would gain and how many pairs are still pending; with
+    --write, saves the updated gold set.
+    """
 
     questions = load_gold(args.gold)
     new_labels = load_new_labels(args.judgements)
@@ -249,8 +317,9 @@ def _print_pool_statistics(
     """Print the number of candidates per pair, then the total chunks and words."""
     for pair, chunk_ids in pools.items():
         print(f"{pair}  {len(chunk_ids):>3}")
-        total = sum(len(chunk_ids) for chunk_ids in pools.values())
-        words = sum(len(texts[c].split()) for ids in pools.values() for c in ids)
+
+    total = sum(len(chunk_ids) for chunk_ids in pools.values())
+    words = sum(len(texts[c].split()) for ids in pools.values() for c in ids)
     print(f"total  {total} chunks, {words} words")
 
 
@@ -283,6 +352,69 @@ def cmd_query(args: argparse.Namespace) -> None:
     retriever = make_retriever(args.retriever, args.model, chunks)
     results = retriever.search(args.text, k=args.k)
     print_results(results, chunks)
+
+
+# --- evaluate command -------------------------------------------------------
+
+
+def cmd_evaluate(args: argparse.Namespace) -> None:
+    """Run each retriever on the gold questions and print the results tables.
+
+    One table per metric, preceded by the gold file's sha256 so every table
+    records which version of the gold set produced it. With --markdown, the same
+    tables are also written to a file.
+    """
+
+    from actqa.evaluation.report import (
+        METRIC_NAMES,
+        Metric,
+        format_table,
+        score_questions,
+        summary_table,
+    )
+
+    chunks = load_or_build_chunks()
+    questions = load_gold(args.gold)
+    gold_hash = hashlib.sha256(args.gold.read_bytes()).hexdigest()
+
+    check_labels(questions, [chunk.id for chunk in chunks])
+
+    retrievers = {
+        name: make_retriever(name, DEFAULT_MODEL, chunks) for name in args.retrievers
+    }
+
+    rankings: dict[str, dict[str, list[str]]] = {}
+
+    for name, retriever in retrievers.items():
+        rankings[name] = {}
+        for q in questions:
+            results = retriever.search(q.question, k=args.k)
+            rankings[name][q.id] = [chunk_id for chunk_id, _ in results]
+
+    scores = score_questions(questions, rankings, args.k)
+
+    parts = [f"Gold file sha256: `{gold_hash}`"]
+    print(f"Gold file version: {gold_hash}")
+    for metric in Metric:
+        table = format_table(summary_table(scores, metric, args.baseline))
+
+        print(f"{METRIC_NAMES[metric]}@{args.k}")
+        print(table.to_string(index=False))
+        print()
+
+        parts.append(f"## {METRIC_NAMES[metric]}@{args.k}")
+        parts.append(table.to_markdown(index=False))
+
+    if args.k > POOL_DEPTH:
+        note = (
+            f"Note: ranks beyond {POOL_DEPTH} include unjudged chunks,"
+            " counted as not relevant, so scores are lower bounds."
+        )
+        print(note)
+        parts.append(note)
+
+    if args.markdown is not None:
+        args.markdown.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
 
 
 # --- commands' helpers -----------------------------------------------------

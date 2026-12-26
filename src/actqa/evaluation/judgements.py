@@ -12,6 +12,8 @@ _EXPECTED_KEYS_JUDGE = frozenset(
     {"pair", "questions", "labelled", "chunk", "text", "relevant"}
 )
 
+POOL_DEPTH = 5
+
 
 @dataclass(frozen=True)
 class Judgement:
