@@ -8,6 +8,7 @@ from actqa.evaluation.gold import Category, Wording  # noqa: E402
 from actqa.evaluation.report import (  # noqa: E402
     Metric,
     format_table,
+    long_chunk_pairs,
     mean_ci,
     score_questions,
     summary_table,
@@ -179,3 +180,14 @@ def test_summary_table_without_baseline_has_no_comparison_rows(scores) -> None:
 
     assert table["retriever"].tolist() == ["bm25", "bge"]
     assert table.loc[1, "gain"][0] == pytest.approx(1 / 3)
+
+
+def test_long_chunk_pairs_needs_all_relevant_chunks_long(make_pair: MakePair) -> None:
+    questions = (
+        make_pair("anx01", ("anxIII",))
+        + make_pair("art01", ("art5", "art3"))
+        + make_pair("rct01", ("rct1",))
+    )
+    token_counts = {"anxIII": 900, "art5": 700, "art3": 120, "rct1": 512}
+
+    assert long_chunk_pairs(questions, token_counts, limit=512) == {"anx01"}

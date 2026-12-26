@@ -163,3 +163,28 @@ def format_table(table: pd.DataFrame) -> pd.DataFrame:
     for column in _SUMMARY_COLUMNS:
         formatted[column] = formatted[column].map(_format_cell)
     return formatted.rename(columns=_HEADERS)
+
+
+def long_chunk_pairs(
+    questions: Sequence[GoldQuestion],
+    token_counts: Mapping[str, int],
+    limit: int,
+) -> set[str]:
+    """Return the pairs whose answer lies only in chunks longer than limit tokens.
+
+    A pair is long-chunk when every one of its relevant chunks exceeds the limit:
+    then truncation at the limit leaves no short chunk that answers it.
+
+    Args:
+        questions: The gold questions.
+        token_counts: Token count of every chunk, by chunk ID.
+        limit: The encoder's maximum input length, in tokens.
+
+    Raises:
+        KeyError: If a relevant chunk has no token count.
+    """
+    return {
+        q.pair
+        for q in questions
+        if all(token_counts[label] > limit for label in q.relevant)
+    }
